@@ -1,0 +1,243 @@
+# RythuKitchen — Farm-to-Kitchen Direct Sourcing Hub
+
+[![Next.js](https://img.shields.io/badge/Next.js-15.1-000000?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-149ECA?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Framer Motion](https://img.shields.io/badge/Framer_Motion-11.15-0055FF?style=for-the-badge&logo=framer&logoColor=white)](https://www.framer.com/motion/)
+[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Express.js](https://img.shields.io/badge/Express.js-4.21-14532D?style=for-the-badge&logo=express&logoColor=white)](https://expressjs.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-4169E1?style=for-the-badge&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![JWT](https://img.shields.io/badge/Auth-JWT-D97706?style=for-the-badge&logo=jsonwebtokens&logoColor=white)](https://jwt.io/)
+[![Recharts](https://img.shields.io/badge/Charts-Recharts-15803D?style=for-the-badge)](https://recharts.org/)
+
+**RythuKitchen** is a full-stack **Farm-to-Kitchen Direct Sourcing Hub** built for Indian local food supply chains—connecting smallholder farmers in villages such as **Namburu, Mangalagiri, and Tenali** directly with restaurants, hostel messes, and apartment community kitchens.
+
+Designed with a **Modern Organic Agritech** aesthetic (`#14532D` Forest Green, `#D97706` Harvest Amber, `#FAF9F6` Warm Cream, glassmorphic cards, and spring-physics Framer Motion interactions), the platform supports **₹ INR currency**, **kg bulk weights**, **English / తెలుగు (Telugu) bilingual toggles**, **live 8:00 PM cutoff timers**, **atomic PostgreSQL inventory checkout**, and **UPI split-payouts**.
+
+---
+
+## Architecture Summary
+
+```text
+new/
+├── package.json                      # Root workspace runner using concurrently (API + WEB)
+├── .gitignore                        # Excludes node_modules, .next, .env*, build caches, OS files
+├── README.md
+├── backend/                          # Node.js + Express REST API
+│   ├── .env.example
+│   ├── database/
+│   │   ├── schema.sql                # PostgreSQL relational schema & indexes
+│   │   └── seed.sql                  # Realistic Andhra Pradesh farm-to-kitchen seed data
+│   └── src/
+│       ├── config/                   # env.js, db.js (pg Pool)
+│       ├── controllers/              # auth, produce, order (BEGIN/COMMIT/ROLLBACK), delivery, admin
+│       ├── middleware/               # JWT verification, role guards, error handler
+│       ├── routes/                   # REST endpoints under /api/*
+│       ├── scripts/initDb.js         # Automated schema + bcrypt password + seed runner
+│       └── server.js
+└── frontend/                         # Next.js 15 App Router + Tailwind + Framer Motion
+    ├── .env.example
+    └── src/
+        ├── app/
+        │   ├── page.tsx              # Hub overview, live harvest preview & JWT role entry
+        │   └── dashboard/
+        │       ├── kitchen/          # Marketplace, slide-over bulk cart & Digital GST Invoice modal
+        │       ├── farmer/           # Bilingual EN/తెలుగు UI, harvest drawer & UPI payout tracker
+        │       ├── driver/           # Route timeline, digital weigh-in & kitchen POD drop-off
+        │       └── admin/            # KPI bento grid, Recharts analytics & UPI split-payout matrix
+        ├── components/               # AnimatedCounter, CutoffTimer, OrderStepper, QuickRoleSwitcher
+        ├── context/AuthContext.tsx   # JWT session + instant role-switching state
+        └── lib/                      # api.ts & i18n.ts (EN/తెలుగు dictionary, INR formatters)
+```
+
+### Core Engineering Highlights
+- **Zero-Oversell Transactional Checkout (`POST /api/orders`)**: Wraps order creation in PostgreSQL `BEGIN` / `COMMIT` / `ROLLBACK` with deterministic `SELECT ... FOR UPDATE OF p` row-level locks on `produce_listings`, automatically decrementing stock, generating crate delivery manifests, and computing per-farmer UPI payout splits.
+- **JWT & HTTP-Only Cookie Auth + Strict Role-Based Routing (`AuthGuard`)**: Enforces `kitchen`, `farmer`, `driver`, and `admin` permissions via `bcryptjs` password hashing, `jsonwebtoken` (`{ user_id, username, role, full_name }`), HTTP-only cookies + Bearer tokens, and frontend `AuthGuard` redirects.
+
+---
+
+## Database Schema Diagram (PostgreSQL)
+
+```mermaid
+erDiagram
+    users ||--o{ produce_listings : "lists harvest"
+    users ||--o{ orders : "places (kitchen)"
+    users ||--o{ orders : "delivers (driver)"
+    orders ||--|{ order_items : "contains"
+    produce_listings ||--o{ order_items : "fulfilled from"
+    orders ||--|| deliveries : "tracked by"
+    orders ||--|{ payouts : "splits into"
+    users ||--o{ payouts : "receives (farmer)"
+
+    users {
+        serial id PK
+        varchar name
+        varchar name_te
+        varchar email UK
+        varchar password_hash
+        varchar role "kitchen | farmer | driver | admin"
+        varchar village_or_area
+        varchar village_te
+        varchar business_name
+        varchar upi_id
+        varchar gstin
+        numeric distance_km
+        numeric rating
+    }
+
+    produce_listings {
+        serial id PK
+        int farmer_id FK
+        varchar name_en
+        varchar name_te
+        varchar category "Leafy Greens | Vegetables | Root Veg | Fruits | Spices"
+        numeric available_kg
+        numeric price_per_kg
+        numeric mandi_price_per_kg
+        int freshness_score
+        date harvest_date
+        varchar status "active | sold_out | archived"
+    }
+
+    orders {
+        serial id PK
+        varchar order_code UK
+        int kitchen_id FK
+        int driver_id FK
+        varchar delivery_slot
+        varchar status "Harvested | Quality Checked | In Transit | Delivered"
+        numeric subtotal_inr
+        numeric gst_inr
+        numeric delivery_fee_inr
+        numeric total_inr
+        numeric mandi_savings_inr
+        numeric total_weight_kg
+        boolean farmer_ready
+    }
+
+    order_items {
+        serial id PK
+        int order_id FK
+        int produce_id FK
+        int farmer_id FK
+        varchar crop_name_en
+        varchar crop_name_te
+        numeric quantity_kg
+        numeric unit_price_inr
+        numeric line_total_inr
+        boolean farmer_ready
+    }
+
+    deliveries {
+        serial id PK
+        int order_id FK
+        int driver_id FK
+        varchar route_name
+        varchar crate_code
+        numeric cold_chain_temp_c
+        numeric expected_weight_kg
+        numeric actual_pickup_weight_kg
+        boolean pickup_verified
+        boolean dropoff_verified
+    }
+
+    payouts {
+        serial id PK
+        int order_id FK
+        int farmer_id FK
+        numeric amount_inr
+        numeric platform_fee_inr
+        numeric net_payout_inr
+        varchar upi_id
+        varchar upi_ref
+        varchar status "Pending | Processing | Settled"
+    }
+
+    daily_metrics_history {
+        serial id PK
+        date metric_date UK
+        numeric volume_kg
+        numeric gmv_inr
+        numeric zero_waste_pct
+        int active_routes
+    }
+```
+
+---
+
+## Local Setup & Running Both Services
+
+### 1. Prerequisites
+- **Node.js** `v18+` (tested on `v22.17.1`)
+- **PostgreSQL** `14+`
+
+### 2. Clone & Install All Dependencies
+```bash
+git clone https://github.com/<your-username>/rythukitchen-farm-to-kitchen.git
+cd rythukitchen-farm-to-kitchen
+npm run install:all
+```
+
+### 3. Configure Environment Variables
+Create `.env` files from the provided `.env.example` templates:
+
+```bash
+# Backend environment
+cp backend/.env.example backend/.env
+
+# Frontend environment (Next.js reads .env.local)
+cp frontend/.env.example frontend/.env.local
+```
+
+Update `backend/.env` with your PostgreSQL credentials (`DATABASE_URL` or `PGHOST`/`PGUSER`/`PGPASSWORD`/`PGDATABASE`) and a strong `JWT_SECRET`.
+
+### 4. Initialize & Seed PostgreSQL
+```bash
+# Create the database
+psql -U postgres -c "CREATE DATABASE farm_to_kitchen;"
+
+# Run schema.sql + seed.sql via Node script
+npm run db:init
+```
+
+### 5. Launch Both Backend & Frontend Simultaneously
+From the repository root, run a single command powered by `concurrently`:
+```bash
+npm run dev
+```
+- **Frontend (Next.js)**: `http://localhost:3000`
+- **Backend (Express API)**: `http://localhost:5000/api/health`
+
+---
+
+## Dashboard Previews (Screenshots)
+
+> Replace the placeholder paths below with captured screenshots in `docs/screenshots/` once deployed or captured locally.
+
+### 1. Kitchen / Restaurant Buyer Dashboard (`/dashboard/kitchen`)
+- Live Harvest Marketplace with animated category filter pills, Mandi savings comparisons, slide-over bulk cart drawer, order timeline tracker, and printable Digital GST Invoice modal.
+![Kitchen Buyer Dashboard](docs/screenshots/kitchen-dashboard.png)
+
+### 2. Farmer Harvest & Payout Dashboard (`/dashboard/farmer`)
+- Accessibility-first layout with large tap targets, instant **English / తెలుగు** toggle, quick harvest listing drawer, morning harvest checklist, and animated UPI Earnings & Payout Tracker.
+![Farmer Harvest & Payout Dashboard](docs/screenshots/farmer-dashboard.png)
+
+### 3. Cold-Chain Delivery Driver Dashboard (`/dashboard/driver`)
+- Step-by-step pickup/drop-off route timeline, farm/kitchen click-to-call controls, digital weigh-in & crate temperature verification, and drop-off POD toggle.
+![Cold-Chain Driver Dashboard](docs/screenshots/driver-dashboard.png)
+
+### 4. Admin & Supply Chain Command Center (`/dashboard/admin`)
+- Animated KPI bento grid, Recharts daily volume & top crops charts, live logistics stage controls, and instant farmer UPI split-payout triggers.
+![Admin Supply Chain Command Center](docs/screenshots/admin-dashboard.png)
+
+---
+
+## Demo Accounts (1-Click Fill on `/login`)
+Use the **1-Click Fill Demo Credentials** pills on `/login` or sign in with password `password123`:
+
+| Role | Username | Persona / Village |
+| :--- | :--- | :--- |
+| **Kitchen Buyer** | `amaravati_kitchen` | Hotel Amaravati Grand, Guntur |
+| **Farmer** | `ramesh_farm` | Ramesh Farm, Namburu (`రమేష్ నాయుడు`) |
+| **Delivery Driver** | `suresh_driver` | Suresh Logistics, AP07 |
+| **Admin** | `jagadish_admin` | Platform Command Center |

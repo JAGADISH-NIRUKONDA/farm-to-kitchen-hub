@@ -1,0 +1,18 @@
+{
+  "name": "rythukitchen-farm-to-kitchen-hub",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RythuKitchen — Farm-to-Kitchen Direct Sourcing Hub connecting local Indian farmers with restaurants, hostels, and apartment kitchens.",
+  "scripts": {
+    "install:all": "npm install && npm install --prefix backend && npm install --prefix frontend",
+    "db:init": "npm run db:init --prefix backend",
+    "dev": "concurrently -n \"API,WEB\" -c \"green,amber\" \"npm run dev --prefix backend\" \"npm run dev --prefix frontend\"",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "start": "concurrently -n \"API,WEB\" -c \"green,amber\" \"npm run start --prefix backend\" \"npm run start --prefix frontend\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
