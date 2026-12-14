@@ -88,6 +88,9 @@ export interface OrderItem {
 }
 
 export interface DeliveryInfo {
+  delivery_id: number;
+  pickup_status: 'ASSIGNED' | 'ARRIVED_AT_FARM' | 'PICKUP_IN_PROGRESS' | 'PICKED_UP' | null;
+  pickup_status_updated_at: string | null;
   route_name: string;
   crate_code: string;
   cold_chain_temp_c: number;

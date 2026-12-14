@@ -15,6 +15,9 @@ async function hydrateOrders(whereClause = '', params = []) {
             d.full_name AS driver_name,
             d.phone AS driver_phone,
             del.route_name,
+            del.id AS delivery_id,
+            del.pickup_status,
+            del.pickup_status_updated_at,
             del.crate_code,
             del.cold_chain_temp_c,
             del.expected_weight_kg,
@@ -132,6 +135,9 @@ async function hydrateOrders(whereClause = '', params = []) {
     updated_at: o.updated_at,
     delivery: o.crate_code
       ? {
+          delivery_id: o.delivery_id,
+          pickup_status: o.pickup_status || (o.driver_id ? 'ASSIGNED' : null),
+          pickup_status_updated_at: o.pickup_status_updated_at,
           route_name: o.route_name,
           crate_code: o.crate_code,
           cold_chain_temp_c: Number(o.cold_chain_temp_c),

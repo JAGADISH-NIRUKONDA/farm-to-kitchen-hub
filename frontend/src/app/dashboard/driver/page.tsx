@@ -22,8 +22,16 @@ import { Order } from '@/types';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { OrderStepper } from '@/components/ui/OrderStepper';
 import { getLocalDateKey, summarizeDriverDeliveries } from '@/lib/driverDashboardSummary';
+import { latestPickupEvent, nextPickupStatus, PICKUP_STEPS } from '@/lib/driverPickupProgress';
+import type { PickupProgressStatus } from '@/lib/driverPickupProgress';
 
 type DriverAvailabilityStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'ON_DELIVERY';
+type PickupStatus = PickupProgressStatus;
+
+interface PickupTimeline {
+  pickup: { status: PickupStatus; pickup_status_updated_at: string | null };
+  history: Array<{ status: PickupStatus; notes: string | null; created_at: string }>;
+}
 
 interface DriverAvailability {
   availability_status: DriverAvailabilityStatus;
@@ -55,6 +63,7 @@ function DriverDashboardContent() {
   const [deliveries, setDeliveries] = useState<Order[]>([]);
   const [deliveriesLoading, setDeliveriesLoading] = useState(true);
   const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
+  const [pickupTimelines, setPickupTimelines] = useState<Record<number, PickupTimeline>>({});
   const [weightInputs, setWeightInputs] = useState<Record<number, string>>({});
   const [tempInputs, setTempInputs] = useState<Record<number, string>>({});
   const [photoConfirmations, setPhotoConfirmations] = useState<Record<number, boolean>>({});
@@ -128,6 +137,18 @@ function DriverDashboardContent() {
       const list = (res.deliveries || []).filter((order) => order.driver_id === user.user_id);
       setDeliveries(list);
       setDeliveriesError(null);
+
+      const pickupEntries = await Promise.all(list.map(async (order) => {
+        const deliveryId = order.delivery?.delivery_id;
+        if (!deliveryId) return null;
+        try {
+          const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${deliveryId}/pickup`);
+          return [deliveryId, pickup.data] as const;
+        } catch {
+          return null;
+        }
+      }));
+      setPickupTimelines(Object.fromEntries(pickupEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null)) as Record<number, PickupTimeline>);
 
       const nextWeights: Record<number, string> = {};
       const nextTemps: Record<number, string> = {};
@@ -231,10 +252,13 @@ function DriverDashboardContent() {
     }
   };
 
-  const handleVerifyPickup = async (orderId: number) => {
+  const handleVerifyPickup = async (order: Order) => {
+    const orderId = order.id;
+    const deliveryId = order.delivery?.delivery_id;
+    if (!deliveryId) return;
     setBusyId(orderId);
     try {
-      const res = await apiFetch<{ order: Order; message: string }>(`/deliveries/${orderId}/pickup`, {
+      const res = await apiFetch<{ order: Order; message: string }>(`/deliveries/${deliveryId}/pickup`, {
         method: 'PATCH',
         body: JSON.stringify({
           actualWeightKg: Number(weightInputs[orderId]),
@@ -242,10 +266,47 @@ function DriverDashboardContent() {
         }),
       });
       setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
+      const deliveryId = res.order.delivery?.delivery_id;
+      if (deliveryId) {
+        try {
+          const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${deliveryId}/pickup`);
+          setPickupTimelines((prev) => ({ ...prev, [deliveryId]: pickup.data }));
+        } catch {
+          // The weigh-in succeeded; keep the timeline snapshot and avoid showing a false failure.
+        }
+      }
       await loadAvailability();
       showToast(res.message);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Pickup verification failed.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const advancePickupStatus = async (order: Order, status: PickupStatus) => {
+    const deliveryId = order.delivery?.delivery_id;
+    if (!deliveryId) return;
+    setBusyId(order.id);
+    try {
+      const result = await apiFetch<{ data: { pickup: PickupTimeline['pickup']; event: PickupTimeline['history'][number] }; message: string }>(
+        `/deliveries/${deliveryId}/pickup`,
+        { method: 'PATCH', body: JSON.stringify({ status }) },
+      );
+      const previous = pickupTimelines[deliveryId];
+      setPickupTimelines((current) => ({
+        ...current,
+        [deliveryId]: {
+          pickup: result.data.pickup,
+          history: [...(previous?.history || []), result.data.event],
+        },
+      }));
+      setDeliveries((current) => current.map((item) => item.id === order.id && item.delivery
+        ? { ...item, delivery: { ...item.delivery, pickup_status: status, pickup_status_updated_at: result.data.pickup.pickup_status_updated_at } }
+        : item));
+      showToast('Pickup progress updated.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update pickup progress.', true);
     } finally {
       setBusyId(null);
     }
@@ -473,6 +534,10 @@ function DriverDashboardContent() {
         {deliveries.map((order, idx) => {
           const delivery = order.delivery;
           const pickupDone = Boolean(delivery?.pickup_verified);
+          const pickupTimeline = delivery ? pickupTimelines[delivery.delivery_id] : undefined;
+          const pickupStatus = pickupTimeline?.pickup.status || delivery?.pickup_status || 'ASSIGNED';
+          const pickupSteps = PICKUP_STEPS;
+          const pickupNextStep = nextPickupStatus(pickupStatus);
           const dropoffDone = Boolean(delivery?.dropoff_verified);
           const uniqueVillages = Array.from(new Set(order.items.map((i) => i.farmer_village)));
           const firstFarmerPhone = order.items[0]?.farmer_phone;
@@ -559,6 +624,37 @@ function DriverDashboardContent() {
                     Manifest: {order.items.map((i) => `${i.crop_name_en} (${i.quantity_kg} kg)`).join(' • ')}
                   </p>
 
+                  <div className="rounded-xl border border-emerald-900/10 bg-cream/70 p-3" aria-label="Pickup progress timeline">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold text-forest-900">Pickup progress</p>
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-extrabold text-emerald-950">
+                        {pickupStatus.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <ol className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {pickupSteps.map((step) => {
+                        const event = pickupTimeline ? latestPickupEvent(pickupTimeline.history, step) : null;
+                        const complete = pickupSteps.indexOf(step) <= pickupSteps.indexOf(pickupStatus);
+                        return (
+                          <li key={step} className={`rounded-lg border px-2 py-2 ${complete ? 'border-emerald-300 bg-emerald-50' : 'border-emerald-900/10 bg-white/70'}`}>
+                            <p className={`text-[10px] font-bold ${complete ? 'text-forest-900' : 'text-emerald-900/45'}`}>{step.replace(/_/g, ' ')}</p>
+                            <p className="mt-1 text-[9px] text-emerald-900/60">{event ? new Date(event.created_at).toLocaleString() : 'Not reached'}</p>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                    {pickupNextStep && (
+                      <button
+                        type="button"
+                        disabled={busyId === order.id || pickupDone}
+                        onClick={() => advancePickupStatus(order, pickupNextStep)}
+                        className="mt-3 rounded-lg bg-forest-900 px-3 py-2 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {busyId === order.id ? 'Updating pickup…' : `Mark ${pickupNextStep.replace(/_/g, ' ').toLowerCase()}`}
+                      </button>
+                    )}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="text-[11px] font-bold text-emerald-900/70 flex items-center gap-1 mb-1">
@@ -594,12 +690,12 @@ function DriverDashboardContent() {
 
                   <motion.button
                     whileTap={{ scale: 0.97 }}
-                    disabled={pickupDone || busyId === order.id}
-                    onClick={() => handleVerifyPickup(order.id)}
+                    disabled={pickupDone || busyId === order.id || !['PICKUP_IN_PROGRESS', 'PICKED_UP'].includes(pickupStatus)}
+                    onClick={() => handleVerifyPickup(order)}
                     className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
                       pickupDone
                         ? 'bg-emerald-200/70 text-emerald-950 cursor-default'
-                        : 'bg-forest-900 hover:bg-forest-800 text-white'
+                      : 'bg-forest-900 hover:bg-forest-800 text-white disabled:cursor-not-allowed disabled:opacity-50'
                     }`}
                   >
                     <CheckCircle2 className="w-4 h-4" />

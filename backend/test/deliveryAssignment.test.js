@@ -43,6 +43,7 @@ function makeDb({ order = true, eligible = true, assigned = false, driverExists 
         state.assigned = true; state.driverId = params[0]; state.active = true;
         return { rows: [{ assignment_id: 3, order_id: 4, driver_id: params[0], assignment_status: 'assigned', assigned_at: 'now', assigned_by: params[1] }] };
       }
+      if (sql.includes('INSERT INTO delivery_pickup_status_history')) return { rows: [] };
       if (sql.includes("SET availability_status = 'on_delivery'")) { state.available = false; return { rows: [] }; }
       throw new Error(`Unexpected query: ${sql}`);
     },

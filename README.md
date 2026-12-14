@@ -81,6 +81,17 @@ Delivery assignment uses the existing one-to-one `deliveries` rows and `orders.d
 
 New kitchen orders are created unassigned so only the admin assignment API can allocate a verified, available driver. Completing delivery changes the existing assignment status to `completed`.
 
+### Pickup Status API
+
+Apply `backend/database/migration_057_pickup_status.sql` after migration 056 on existing databases. The migration extends `deliveries` with the current pickup status and update timestamp, and creates `delivery_pickup_status_history` for the append-only event timeline. Existing assigned deliveries are backfilled as `ASSIGNED` (or `PICKED_UP` when pickup was already verified).
+
+- `GET /api/deliveries/:deliveryId/pickup` requires a driver or admin JWT. Drivers can view only their assigned delivery; admins can view any delivery. The response includes current status and ordered audit history.
+- `PATCH /api/deliveries/:deliveryId/pickup` requires an authenticated, verified driver assigned to that delivery and accepts `{ "status": "ARRIVED_AT_FARM", "notes": "Reached farm gate" }` (notes are optional, up to 500 characters).
+- Statuses advance one step at a time: `ASSIGNED` → `ARRIVED_AT_FARM` → `PICKUP_IN_PROGRESS` → `PICKED_UP`. Repeated and skipped updates return `409`; invalid fields and IDs return `400`; other drivers receive `403`.
+- The existing weighed-pickup request on the same PATCH path remains supported when sent without a `status` field. It accepts the delivery ID (and falls back to the former order-ID lookup for older clients), requires pickup progress to have reached `PICKUP_IN_PROGRESS` or `PICKED_UP`, records weight and cold-chain verification, and marks the order In Transit. Pickup status events and assignment-created `ASSIGNED` events are written in the same transaction as their state changes.
+
+The driver dashboard loads the status history for each assigned delivery and shows the four pickup steps with timestamps. Drivers can advance the first three steps from the pickup card; the existing weigh-in action completes pickup verification.
+
 ### Driver Dashboard
 
 `/dashboard/driver` loads the current driver profile and availability from `/api/drivers/profile` and `/api/drivers/availability`, and displays delivery counts from assigned `/api/deliveries` records. Driver earnings are omitted because the API has no driver payout source. Pending drivers can review and edit their profile and availability, while backend verification middleware blocks delivery listing and actions until their profile is verified.

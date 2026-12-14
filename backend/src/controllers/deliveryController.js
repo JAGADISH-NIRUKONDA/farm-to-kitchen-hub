@@ -16,32 +16,79 @@ async function listDriverDeliveries(req, res, next) {
 }
 
 async function verifyPickup(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Authentication required.' });
+  if (req.user.role !== 'driver') return res.status(403).json({ error: 'Only the assigned driver may update pickup progress.' });
   const client = await db.getClient();
   try {
-    const orderId = parseInt(req.params.orderId, 10);
-    const { actualWeightKg, coldChainTempC, driverNotes } = req.body;
+    const deliveryId = Number(req.params.orderId);
+    const { actualWeightKg, coldChainTempC, driverNotes } = req.body || {};
 
-    if (!actualWeightKg || Number(actualWeightKg) <= 0) {
+    if (!Number.isSafeInteger(deliveryId) || deliveryId <= 0 || !Number.isFinite(Number(actualWeightKg)) || Number(actualWeightKg) <= 0) {
       return res.status(400).json({ error: 'Actual weighed kg at farm pickup is required.' });
+    }
+    if (coldChainTempC !== undefined && coldChainTempC !== null && !Number.isFinite(Number(coldChainTempC))) {
+      return res.status(400).json({ error: 'Cold-chain temperature must be a valid number.' });
     }
 
     await client.query('BEGIN');
 
-    const delRes = await client.query(
+    const locked = await client.query(
+      `SELECT id, order_id, driver_id, assignment_status, pickup_status, pickup_verified
+       FROM deliveries WHERE id = $1 FOR UPDATE`,
+      [deliveryId]
+    );
+    let delivery = locked.rows[0];
+    // Accept the former order-ID path for older clients when no delivery ID matches.
+    if (!delivery) {
+      const legacy = await client.query(
+        `SELECT id, order_id, driver_id, assignment_status, pickup_status, pickup_verified
+         FROM deliveries WHERE order_id = $1 FOR UPDATE`,
+        [deliveryId]
+      );
+      delivery = legacy.rows[0];
+    }
+    if (!delivery) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Delivery record not found for this order.' });
+    }
+    const orderId = delivery.order_id;
+    if (req.user.role === 'driver' && delivery.driver_id !== (req.user.user_id || req.user.id)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'You can only confirm pickup for your assigned deliveries.' });
+    }
+    if (delivery.assignment_status !== 'assigned') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'This delivery does not have an active driver assignment.' });
+    }
+    if (delivery.pickup_verified) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Pickup has already been verified.', code: 'DUPLICATE_PICKUP' });
+    }
+    if (!['PICKUP_IN_PROGRESS', 'PICKED_UP'].includes(delivery.pickup_status)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Advance pickup status to PICKUP_IN_PROGRESS before confirming the weigh-in.' });
+    }
+
+    await client.query(
       `UPDATE deliveries
        SET actual_pickup_weight_kg = $1,
            cold_chain_temp_c = COALESCE($2, cold_chain_temp_c),
            pickup_verified = TRUE,
            pickup_verified_at = NOW(),
-           driver_notes = COALESCE($3, driver_notes)
-       WHERE order_id = $4
+           driver_notes = COALESCE($3, driver_notes),
+           pickup_status = 'PICKED_UP',
+           pickup_status_updated_at = CASE WHEN pickup_status = 'PICKUP_IN_PROGRESS' THEN NOW() ELSE pickup_status_updated_at END
+       WHERE id = $4
        RETURNING id`,
-      [Number(actualWeightKg), coldChainTempC ? Number(coldChainTempC) : null, driverNotes || null, orderId]
+      [Number(actualWeightKg), coldChainTempC !== undefined && coldChainTempC !== null ? Number(coldChainTempC) : null, driverNotes || null, delivery.id]
     );
 
-    if (!delRes.rows[0]) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Delivery record not found for this order.' });
+    if (delivery.pickup_status === 'PICKUP_IN_PROGRESS') {
+      await client.query(
+        `INSERT INTO delivery_pickup_status_history (delivery_id, driver_id, changed_by, status, notes)
+         VALUES ($1, $2, $3, 'PICKED_UP', $4)`,
+        [delivery.id, delivery.driver_id, req.user.user_id || req.user.id, driverNotes || null]
+      );
     }
 
     await client.query(
