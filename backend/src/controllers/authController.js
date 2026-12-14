@@ -455,6 +455,58 @@ async function updateKitchenProfile(req, res, next) {
   }
 }
 
+async function getKitchenDashboard(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+
+    const profileRes = await db.query(
+      `SELECT user_id, full_name, email, phone, business_name, address,
+              city, district, state, gstin, role, verified, created_at
+       FROM users
+       WHERE user_id = $1 AND role = 'kitchen'`,
+      [userId]
+    );
+    const profile = profileRes.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+
+    const statsRes = await db.query(
+      `SELECT
+         COUNT(*)::int AS total_orders,
+         COUNT(*) FILTER (WHERE status != 'Delivered')::int AS pending_orders,
+         COUNT(*) FILTER (WHERE status = 'Delivered')::int AS completed_orders,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_purchase_amount
+       FROM orders
+       WHERE kitchen_id = $1`,
+      [userId]
+    );
+    const statsRow = statsRes.rows[0] || {};
+
+    const recentOrdersRes = await db.query(
+      `SELECT id, order_code, status, total_inr, total_weight_kg, delivery_slot, delivery_date, created_at
+       FROM orders
+       WHERE kitchen_id = $1
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      [userId]
+    );
+
+    return res.json({
+      profile,
+      stats: {
+        total_orders: Number(statsRow.total_orders || 0),
+        pending_orders: Number(statsRow.pending_orders || 0),
+        completed_orders: Number(statsRow.completed_orders || 0),
+        total_purchase_amount: Number(statsRow.total_purchase_amount || 0),
+      },
+      recent_orders: recentOrdersRes.rows || [],
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
   registerKitchen,
@@ -464,4 +516,5 @@ module.exports = {
   getMe,
   getKitchenProfile,
   updateKitchenProfile,
+  getKitchenDashboard,
 };
