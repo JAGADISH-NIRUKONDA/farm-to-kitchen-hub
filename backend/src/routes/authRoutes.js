@@ -1,12 +1,13 @@
 const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/authController');
-const { authenticateJWT } = require('../middleware/auth');
+const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 router.post('/register', authController.register);
 router.post('/register-kitchen', authController.registerKitchen);
 router.post('/login', authController.login);
 router.post('/logout', authController.logout);
 router.get('/me', authenticateJWT, authController.getMe);
+router.get('/kitchen/profile', authenticateJWT, requireRole('kitchen'), authController.getKitchenProfile);
 
 module.exports = router;

@@ -303,10 +303,79 @@ async function registerKitchen(req, res, next) {
   }
 }
 
+async function loginKitchen(req, res, next) {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      return res.status(400).json({ error: 'Email and password are required.' });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const result = await db.query(
+      'SELECT * FROM users WHERE LOWER(email) = LOWER($1)',
+      [cleanEmail]
+    );
+    const user = result.rows[0];
+    if (!user) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    const isMatch = await bcrypt.compare(String(password), user.password_hash);
+    if (!isMatch) {
+      return res.status(401).json({ error: 'Invalid email or password.' });
+    }
+
+    if (user.role !== 'kitchen') {
+      return res.status(403).json({
+        error: 'Access denied. This login is restricted to registered kitchen accounts.',
+      });
+    }
+
+    const token = signToken(user);
+    setAuthCookie(res, token);
+
+    return res.json({
+      message: 'Kitchen login successful.',
+      token,
+      user: sanitizeUser(user),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getKitchenProfile(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+    const result = await db.query(
+      `SELECT user_id, full_name, email, phone, business_name, address,
+              city, district, state, gstin, role, verified, created_at
+       FROM users
+       WHERE user_id = $1 AND role = 'kitchen'`,
+      [userId]
+    );
+    const profile = result.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+    return res.json({ profile });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
   registerKitchen,
   login,
+  loginKitchen,
   logout,
   getMe,
+  getKitchenProfile,
 };
