@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { syncDriverAvailability } = require('../services/driverAvailability');
 
 const ORDER_STAGES = ['Pending', 'Harvested', 'Quality Checked', 'In Transit', 'Delivered'];
 
@@ -390,12 +391,35 @@ async function updateOrderStatus(req, res, next) {
       return res.status(400).json({ error: `Status must be one of: ${ORDER_STAGES.join(', ')}` });
     }
 
-    const result = await db.query(
-      `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
-      [status, orderId]
-    );
-    if (!result.rows[0]) {
-      return res.status(404).json({ error: 'Order not found.' });
+    let result;
+    if (status === 'In Transit' || status === 'Delivered') {
+      const client = await db.getClient();
+      try {
+        await client.query('BEGIN');
+        result = await client.query(
+          `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
+          [status, orderId]
+        );
+        if (!result.rows[0]) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({ error: 'Order not found.' });
+        }
+        await syncDriverAvailability(client, orderId, status === 'In Transit');
+        await client.query('COMMIT');
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    } else {
+      result = await db.query(
+        `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
+        [status, orderId]
+      );
+      if (!result.rows[0]) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
     }
 
     const [updated] = await hydrateOrders('WHERE o.id = $1', [orderId]);

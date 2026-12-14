@@ -1,5 +1,6 @@
 const db = require('../config/db');
 const { hydrateOrders } = require('./orderController');
+const { syncDriverAvailability } = require('../services/driverAvailability');
 
 async function listDriverDeliveries(req, res, next) {
   try {
@@ -52,6 +53,8 @@ async function verifyPickup(req, res, next) {
       [orderId]
     );
 
+    await syncDriverAvailability(client, orderId, true);
+
     await client.query('COMMIT');
     const [updated] = await hydrateOrders('WHERE o.id = $1', [orderId]);
     return res.json({ message: 'Pickup weight & crate seal verified. Order is now In Transit.', order: updated });
@@ -92,6 +95,8 @@ async function verifyDropoff(req, res, next) {
       `UPDATE orders SET status = 'Delivered', updated_at = NOW() WHERE id = $1`,
       [orderId]
     );
+
+    await syncDriverAvailability(client, orderId, false);
 
     await client.query('COMMIT');
     const [updated] = await hydrateOrders('WHERE o.id = $1', [orderId]);

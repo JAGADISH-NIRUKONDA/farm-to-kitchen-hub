@@ -184,3 +184,10 @@ CREATE INDEX IF NOT EXISTS idx_driver_profiles_availability
     ON driver_profiles (availability_status, driver_id);
 CREATE INDEX IF NOT EXISTS idx_driver_profiles_verification
     ON driver_profiles (verification_status, driver_id);
+
+-- Keep the bootstrap schema aligned with migration 054 for existing databases.
+ALTER TABLE driver_profiles
+    DROP CONSTRAINT IF EXISTS driver_profiles_availability_status_check;
+ALTER TABLE driver_profiles
+    ADD CONSTRAINT driver_profiles_availability_status_check
+    CHECK (availability_status IN ('available', 'unavailable', 'on_delivery'));

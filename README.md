@@ -63,6 +63,14 @@ Both endpoints require the existing JWT session and the `driver` role. They alwa
 
 Responses use the standard success envelope `{ success, message, data }`. A driver without a profile row yet receives the same profile resource with empty vehicle fields and `pending` status; the first update creates that row while preserving verification state thereafter.
 
+### Driver Availability API
+
+- `GET /api/drivers/availability` returns `{ availability_status, availability_updated_at, active_deliveries }` for the authenticated driver.
+- `PATCH /api/drivers/availability` accepts `{ "availability_status": "AVAILABLE" }` or `{ "availability_status": "UNAVAILABLE" }`. Responses use the standard success envelope. `ON_DELIVERY` is workflow-managed and rejected when sent by a client. Drivers with active assigned deliveries cannot change their availability; pickup or an `In Transit` order status sets `ON_DELIVERY`, and drop-off or a `Delivered` order status returns the driver to `AVAILABLE` when no active assignments remain.
+- Both endpoints require JWT authentication and the `driver` role. Invalid values return `400`; active delivery locks return `409`.
+
+The existing `driver_profiles.availability_status` field is reused. Apply `backend/database/migration_054_driver_availability.sql` after migration 051 on existing databases to allow the workflow-managed `on_delivery` value; fresh schema bootstraps include the same constraint.
+
 ---
 
 ## Database Schema Diagram (PostgreSQL)

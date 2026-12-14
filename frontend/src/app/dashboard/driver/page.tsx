@@ -19,6 +19,14 @@ import { Order } from '@/types';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { OrderStepper } from '@/components/ui/OrderStepper';
 
+type DriverAvailabilityStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'ON_DELIVERY';
+
+interface DriverAvailability {
+  availability_status: DriverAvailabilityStatus;
+  availability_updated_at: string | null;
+  active_deliveries: number;
+}
+
 function DriverDashboardContent() {
   const { user, lang } = useAuth();
   const [deliveries, setDeliveries] = useState<Order[]>([]);
@@ -27,6 +35,28 @@ function DriverDashboardContent() {
   const [photoConfirmations, setPhotoConfirmations] = useState<Record<number, boolean>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<DriverAvailability | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilitySaving, setAvailabilitySaving] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
+  const [availabilitySuccess, setAvailabilitySuccess] = useState<string | null>(null);
+
+  const fetchAvailability = useCallback(async () => {
+    const res = await apiFetch<{ data: { availability: DriverAvailability } }>('/drivers/availability');
+    return res.data.availability;
+  }, []);
+
+  const loadAvailability = useCallback(async () => {
+    if (!user || user.role !== 'driver') return;
+    try {
+      setAvailability(await fetchAvailability());
+      setAvailabilityError(null);
+    } catch (err) {
+      setAvailabilityError(err instanceof Error ? err.message : 'Could not load availability.');
+    } finally {
+      setAvailabilityLoading(false);
+    }
+  }, [fetchAvailability, user]);
 
   const loadDeliveries = useCallback(async () => {
     if (!user || user.role !== 'driver') return;
@@ -53,6 +83,35 @@ function DriverDashboardContent() {
   useEffect(() => {
     loadDeliveries();
   }, [loadDeliveries]);
+
+  useEffect(() => {
+    loadAvailability();
+  }, [loadAvailability]);
+
+  const handleAvailabilityToggle = async () => {
+    if (!availability || availability.availability_status === 'ON_DELIVERY' || availabilitySaving) return;
+    const nextStatus = availability.availability_status === 'AVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE';
+    setAvailabilitySaving(true);
+    setAvailabilityError(null);
+    setAvailabilitySuccess(null);
+    try {
+      const res = await apiFetch<{ data: { availability: DriverAvailability } }>('/drivers/availability', {
+        method: 'PATCH',
+        body: JSON.stringify({ availability_status: nextStatus }),
+      });
+      setAvailability(res.data.availability);
+      setAvailabilitySuccess(`You are now ${nextStatus === 'AVAILABLE' ? 'online' : 'offline'}.`);
+    } catch (err) {
+      setAvailabilityError(err instanceof Error ? err.message : 'Could not update availability.');
+      try {
+        setAvailability(await fetchAvailability());
+      } catch {
+        // Keep the last known state and show the update error.
+      }
+    } finally {
+      setAvailabilitySaving(false);
+    }
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -132,7 +191,40 @@ function DriverDashboardContent() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="px-4 py-3 rounded-2xl bg-white border border-emerald-900/15 min-w-[205px]">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[11px] font-bold text-emerald-900/70">Availability</span>
+              <span
+                aria-live="polite"
+                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                  availability?.availability_status === 'AVAILABLE'
+                    ? 'bg-emerald-100 text-emerald-900'
+                    : availability?.availability_status === 'ON_DELIVERY'
+                    ? 'bg-sky-100 text-sky-900'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {availabilityLoading
+                  ? 'Loading…'
+                  : availability?.availability_status.replace('_', ' ') || 'Unavailable'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleAvailabilityToggle}
+              disabled={availabilityLoading || availabilitySaving || !availability || availability.availability_status === 'ON_DELIVERY'}
+              aria-pressed={availability?.availability_status === 'AVAILABLE'}
+              className="mt-2 w-full px-3 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {availabilityLoading ? 'Loading status…' : availabilitySaving ? 'Updating…' : availability?.availability_status === 'AVAILABLE' ? 'Go offline' : 'Go online'}
+            </button>
+            {availability?.availability_status === 'ON_DELIVERY' && (
+              <p className="mt-1 text-[10px] text-sky-900/75">Managed while deliveries are active</p>
+            )}
+            {availabilityError && <p role="alert" className="mt-1 text-[10px] text-red-700">{availabilityError}</p>}
+            {availabilitySuccess && <p role="status" className="mt-1 text-[10px] text-emerald-800">{availabilitySuccess}</p>}
+          </div>
           <div className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-center">
             <span className="text-[11px] font-bold text-amber-800 block">Active Stops</span>
             <span className="text-2xl font-extrabold text-amber-900 tabular-nums">{activeCount}</span>
