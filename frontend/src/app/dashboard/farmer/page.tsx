@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -9,10 +9,12 @@ import {
   IndianRupee,
   MapPin,
   PlusCircle,
+  Search,
   ShieldCheck,
   Smartphone,
   Sprout,
   Wallet,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiFetch } from '@/lib/api';
@@ -28,6 +30,7 @@ function FarmerDashboardContent() {
   const copy = FARMER_COPY[lang];
 
   const [listings, setListings] = useState<ProduceListing[]>([]);
+  const [listingSearch, setListingSearch] = useState('');
   const [orders, setOrders] = useState<Order[]>([]);
   const [payoutData, setPayoutData] = useState<{
     summary: { settledTotal: number; pendingTotal: number; lifetimeTotal: number };
@@ -61,6 +64,12 @@ function FarmerDashboardContent() {
   useEffect(() => {
     loadFarmerData();
   }, [loadFarmerData]);
+
+  const filteredListings = useMemo(() => {
+    const query = listingSearch.trim().toLowerCase();
+    if (!query) return listings;
+    return listings.filter((item) => item.name_en.toLowerCase().includes(query));
+  }, [listings, listingSearch]);
 
   const handleMarkReady = async (orderId: number) => {
     setBusyOrderId(orderId);
@@ -310,44 +319,81 @@ function FarmerDashboardContent() {
 
       {/* Farmer's Active Crop Listings */}
       <section className="space-y-4">
-        <h2 className="text-xl font-extrabold text-forest-900">{copy.myListingsTitle}</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {listings.map((item) => (
-            <motion.div
-              key={item.id}
-              whileHover={{ y: -3 }}
-              className="glass-card rounded-3xl p-5 flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-3">
-                  <CropBadge iconKey={item.crop_icon} size="md" />
-                  <div>
-                    <h3 className="font-bold text-base text-forest-900">
-                      {lang === 'te' ? item.name_te : item.name_en}
-                    </h3>
-                    <p className="text-xs text-emerald-900/60">{item.category}</p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <h2 className="text-xl font-extrabold text-forest-900">{copy.myListingsTitle}</h2>
+          <div className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 text-emerald-900/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={listingSearch}
+              onChange={(event) => setListingSearch(event.target.value)}
+              placeholder="Search by English crop name..."
+              aria-label="Search produce by English crop name"
+              className="w-full pl-10 pr-10 py-2.5 rounded-full bg-white/90 border border-emerald-900/15 text-xs font-medium text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
+            />
+            {listingSearch && (
+              <button
+                type="button"
+                onClick={() => setListingSearch('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-50"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {filteredListings.length === 0 ? (
+          <div className="glass-card rounded-3xl p-8 text-center space-y-2">
+            <p className="font-bold text-forest-900">
+              {listings.length === 0 ? 'No produce listings yet' : 'No produce matches your search'}
+            </p>
+            <p className="text-xs text-emerald-900/65">
+              {listings.length === 0
+                ? 'Add a harvest listing to see it here.'
+                : 'Try another English crop name or clear your search.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredListings.map((item) => (
+              <motion.div
+                key={item.id}
+                whileHover={{ y: -3 }}
+                className="glass-card rounded-3xl p-5 flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <CropBadge iconKey={item.crop_icon} size="md" />
+                    <div>
+                      <h3 className="font-bold text-base text-forest-900">
+                        {lang === 'te' ? item.name_te : item.name_en}
+                      </h3>
+                      <p className="text-xs text-emerald-900/60">{item.category}</p>
+                    </div>
+                  </div>
+                  <FreshHarvestPulse label={item.available_kg > 0 ? copy.active : copy.soldOut} />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-900/10 text-xs">
+                  <div className="p-2.5 rounded-xl bg-cream">
+                    <span className="text-emerald-900/60 block text-[11px]">{copy.cropQty}</span>
+                    <span className="font-extrabold text-sm text-forest-900 tabular-nums">
+                      {item.available_kg} kg
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-cream">
+                    <span className="text-emerald-900/60 block text-[11px]">{copy.pricePerKg}</span>
+                    <span className="font-extrabold text-sm text-forest-900 tabular-nums">
+                      {formatINR(item.price_per_kg)} / kg
+                    </span>
                   </div>
                 </div>
-                <FreshHarvestPulse label={item.available_kg > 0 ? copy.active : copy.soldOut} />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-900/10 text-xs">
-                <div className="p-2.5 rounded-xl bg-cream">
-                  <span className="text-emerald-900/60 block text-[11px]">{copy.cropQty}</span>
-                  <span className="font-extrabold text-sm text-forest-900 tabular-nums">
-                    {item.available_kg} kg
-                  </span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-cream">
-                  <span className="text-emerald-900/60 block text-[11px]">{copy.pricePerKg}</span>
-                  <span className="font-extrabold text-sm text-forest-900 tabular-nums">
-                    {formatINR(item.price_per_kg)} / kg
-                  </span>
-                </div>
-              </div>
-            </motion.div>
-          ))}
-        </div>
+              </motion.div>
+            ))}
+          </div>
+        )}
       </section>
 
       <HarvestListingDrawer
