@@ -5,6 +5,7 @@ const morgan = require('morgan');
 const env = require('./config/env');
 const db = require('./config/db');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
+const getApiTimestamp = require('./utils/apiTimestamp');
 const sendApiError = require('./middleware/apiErrorResponse');
 
 const authRoutes = require('./routes/authRoutes');
@@ -28,7 +29,7 @@ app.use(morgan('dev'));
 app.get('/api/health', async (_req, res) => {
   try {
     await db.query('SELECT 1');
-    res.json({ status: 'ok', database: 'connected', timestamp: new Date().toISOString() });
+    res.json({ status: 'ok', database: 'connected', timestamp: getApiTimestamp() });
   } catch (err) {
     console.error('[Health Check Error]', err);
     return sendApiError(res, 503, 'Database is unavailable.', { code: 'DATABASE_UNAVAILABLE' });
