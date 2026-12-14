@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const { signToken, setAuthCookie, clearAuthCookie } = require('../middleware/auth');
+const validateEmailFormat = require('../utils/validateEmailFormat');
 
 const REGISTER_ROLES = ['kitchen', 'farmer', 'driver'];
 
@@ -204,13 +205,13 @@ async function registerKitchen(req, res, next) {
       });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    const emailValidation = validateEmailFormat(email);
+    if (!emailValidation.valid) {
       return res.status(400).json({
         error: 'Please enter a valid email address.',
       });
     }
+    const cleanEmail = emailValidation.email.toLowerCase();
 
     const cleanPhone = String(phone).trim();
     const digitsOnly = cleanPhone.replace(/[\s\-+()]/g, '');
@@ -311,11 +312,11 @@ async function loginKitchen(req, res, next) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    const emailValidation = validateEmailFormat(email);
+    if (!emailValidation.valid) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
+    const cleanEmail = emailValidation.email.toLowerCase();
 
     const result = await db.query(
       'SELECT * FROM users WHERE LOWER(email) = LOWER($1)',
