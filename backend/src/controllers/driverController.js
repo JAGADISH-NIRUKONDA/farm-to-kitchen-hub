@@ -3,8 +3,8 @@ const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const { signToken, setAuthCookie } = require('../middleware/auth');
 const { sanitizeUser } = require('./authController');
+const validateEmailFormat = require('../utils/validateEmailFormat');
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^\+?[\d\s().-]+$/;
 
 function normalizePhone(value) {
@@ -28,8 +28,9 @@ function validateDriver(body) {
     return 'One or more fields exceed the maximum supported length.';
   }
   if (values.password.length < 8) return 'Password must be at least 8 characters long.';
-  values.email = values.email.toLowerCase();
-  if (values.email.length > 150 || !EMAIL_PATTERN.test(values.email)) return 'Enter a valid email address.';
+  const emailValidation = validateEmailFormat(values.email);
+  if (!emailValidation.valid || emailValidation.email.length > 150) return 'Enter a valid email address.';
+  values.email = emailValidation.email.toLowerCase();
   if (!PHONE_PATTERN.test(values.phone) || !normalizePhone(values.phone)) return 'Enter a valid phone number.';
   values.phone = normalizePhone(values.phone);
   values.vehicle_registration = values.vehicle_registration.toUpperCase().replace(/[\s-]/g, '');
