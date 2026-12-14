@@ -9,5 +9,6 @@ router.post('/login', authController.login);
 router.post('/logout', authController.logout);
 router.get('/me', authenticateJWT, authController.getMe);
 router.get('/kitchen/profile', authenticateJWT, requireRole('kitchen'), authController.getKitchenProfile);
+router.put('/kitchen/profile', authenticateJWT, requireRole('kitchen'), authController.updateKitchenProfile);
 
 module.exports = router;
