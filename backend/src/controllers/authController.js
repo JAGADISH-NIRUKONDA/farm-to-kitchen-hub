@@ -472,6 +472,163 @@ async function getKitchenAnalytics(req, res, next) {
   }
 }
 
+async function getKitchenProfile(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+    const result = await db.query(
+      `SELECT user_id, full_name, email, phone, business_name, address,
+              city, district, state, gstin, role, verified, created_at
+       FROM users
+       WHERE user_id = $1 AND role = 'kitchen'`,
+      [userId]
+    );
+    const profile = result.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+    return res.json({ profile });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateKitchenProfile(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+    const {
+      business_name,
+      full_name,
+      phone,
+      address,
+      city,
+      district,
+      state,
+      gstin,
+    } = req.body;
+
+    if (
+      !business_name ||
+      !full_name ||
+      !phone ||
+      !address ||
+      !city ||
+      !district ||
+      !state
+    ) {
+      return res.status(400).json({
+        error:
+          'Kitchen name, owner full name, phone, address, city, district, and state are required.',
+      });
+    }
+
+    const cleanPhone = String(phone).trim();
+    const digitsOnly = cleanPhone.replace(/[\s\-+()]/g, '');
+    if (!/^(\+?91)?[6-9]\d{9}$/.test(digitsOnly) && !/^\d{10,15}$/.test(digitsOnly)) {
+      return res.status(400).json({
+        error: 'Please enter a valid 10-digit phone number.',
+      });
+    }
+
+    const cleanGstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
+      return res.status(400).json({
+        error: 'Invalid GSTIN format. Must be a valid 15-character GSTIN.',
+      });
+    }
+
+    const result = await db.query(
+      `UPDATE users
+       SET business_name = $1,
+           full_name = $2,
+           phone = $3,
+           address = $4,
+           city = $5,
+           district = $6,
+           state = $7,
+           village_or_area = $5,
+           gstin = $8
+       WHERE user_id = $9 AND role = 'kitchen'
+       RETURNING user_id, full_name, email, phone, business_name, address,
+                 city, district, state, gstin, role, verified, created_at`,
+      [
+        String(business_name).trim(),
+        String(full_name).trim(),
+        cleanPhone,
+        String(address).trim(),
+        String(city).trim(),
+        String(district).trim(),
+        String(state).trim(),
+        cleanGstin,
+        userId,
+      ]
+    );
+
+    const profile = result.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+
+    return res.json({
+      message: 'Kitchen profile updated successfully.',
+      profile,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getKitchenDashboard(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+
+    const profileRes = await db.query(
+      `SELECT user_id, full_name, email, phone, business_name, address,
+              city, district, state, gstin, role, verified, created_at
+       FROM users
+       WHERE user_id = $1 AND role = 'kitchen'`,
+      [userId]
+    );
+    const profile = profileRes.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+
+    const statsRes = await db.query(
+      `SELECT
+         COUNT(*)::int AS total_orders,
+         COUNT(*) FILTER (WHERE status != 'Delivered')::int AS pending_orders,
+         COUNT(*) FILTER (WHERE status = 'Delivered')::int AS completed_orders,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_purchase_amount
+       FROM orders
+       WHERE kitchen_id = $1`,
+      [userId]
+    );
+    const statsRow = statsRes.rows[0] || {};
+
+    const recentOrdersRes = await db.query(
+      `SELECT id, order_code, status, total_inr, total_weight_kg, delivery_slot, delivery_date, created_at
+       FROM orders
+       WHERE kitchen_id = $1
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      [userId]
+    );
+
+    return res.json({
+      profile,
+      stats: {
+        total_orders: Number(statsRow.total_orders || 0),
+        pending_orders: Number(statsRow.pending_orders || 0),
+        completed_orders: Number(statsRow.completed_orders || 0),
+        total_purchase_amount: Number(statsRow.total_purchase_amount || 0),
+      },
+      recent_orders: recentOrdersRes.rows || [],
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   sanitizeUser,
   register,
@@ -480,5 +637,8 @@ module.exports = {
   loginKitchen,
   logout,
   getMe,
+  getKitchenProfile,
+  updateKitchenProfile,
+  getKitchenDashboard,
   getKitchenAnalytics,
 };
