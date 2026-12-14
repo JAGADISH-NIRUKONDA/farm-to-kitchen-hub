@@ -68,6 +68,7 @@ erDiagram
     orders ||--|| deliveries : "tracked by"
     orders ||--|{ payouts : "splits into"
     users ||--o{ payouts : "receives (farmer)"
+    users ||--o| driver_profiles : "has driver profile"
 
     users {
         serial id PK
@@ -83,6 +84,17 @@ erDiagram
         varchar gstin
         numeric distance_km
         numeric rating
+    }
+
+    driver_profiles {
+        int driver_id PK, FK
+        varchar vehicle_type
+        varchar vehicle_registration UK
+        varchar license_number UK
+        varchar availability_status
+        varchar verification_status
+        int verified_by FK
+        timestamptz verified_at
     }
 
     produce_listings {
@@ -199,6 +211,8 @@ psql -U postgres -c "CREATE DATABASE farm_to_kitchen;"
 # Run schema.sql + seed.sql via Node script
 npm run db:init
 ```
+
+The schema bootstrap includes `driver_profiles`, which stores driver vehicle and license details, availability, and verification state against the existing `users` account. Existing installations can apply the additive, idempotent migration with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/database/migration_051_driver_module_foundation.sql` (or connect with the configured `PG*` credentials). Driver profiles reference the existing user ID; JWT authentication and the `driver` role guard continue to use `users`.
 
 ### 5. Launch Both Backend & Frontend Simultaneously
 From the repository root, run a single command powered by `concurrently`:
