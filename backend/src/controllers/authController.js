@@ -169,6 +169,7 @@ async function getMe(req, res, next) {
 }
 
 module.exports = {
+  sanitizeUser,
   register,
   login,
   logout,
