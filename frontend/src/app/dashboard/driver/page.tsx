@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  Camera,
   CheckCircle2,
   Edit3,
   MapPin,
@@ -26,6 +25,7 @@ import { nextPickupStatus } from '@/lib/driverPickupProgress';
 import type { PickupProgressStatus } from '@/lib/driverPickupProgress';
 import type { DeliveryProgressStatus } from '@/lib/driverDeliveryProgress';
 import { DeliveryTrackingTimeline } from '@/components/delivery/DeliveryTrackingTimeline';
+import { DeliveryProofSection } from '@/components/delivery/DeliveryProofSection';
 
 type DriverAvailabilityStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'ON_DELIVERY';
 type PickupStatus = PickupProgressStatus;
@@ -64,7 +64,6 @@ function DriverDashboardContent() {
   const [trackingRefresh, setTrackingRefresh] = useState(0);
   const [weightInputs, setWeightInputs] = useState<Record<number, string>>({});
   const [tempInputs, setTempInputs] = useState<Record<number, string>>({});
-  const [photoConfirmations, setPhotoConfirmations] = useState<Record<number, boolean>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [toastIsError, setToastIsError] = useState(false);
@@ -299,29 +298,6 @@ function DriverDashboardContent() {
       showToast('Delivery progress updated.');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not update delivery progress.', true);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleVerifyDropoff = async (order: Order) => {
-    const orderId = order.id;
-    const deliveryId = order.delivery?.delivery_id;
-    if (!deliveryId) return;
-    setBusyId(orderId);
-    try {
-      const res = await apiFetch<{ order: Order; message: string }>(`/deliveries/${orderId}/dropoff`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          dropoffPhotoRef: `POD-CRATE-${orderId}-${Date.now().toString().slice(-4)}`,
-        }),
-      });
-      setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
-      setTrackingRefresh((refresh) => refresh + 1);
-      await loadAvailability();
-      showToast(res.message);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Drop-off verification failed.', true);
     } finally {
       setBusyId(null);
     }
@@ -722,60 +698,20 @@ function DriverDashboardContent() {
                     Invoice Value: {formatINR(order.total_inr)} • Expected {order.total_weight_kg} kg
                   </p>
 
-                  <button
-                    type="button"
-                    disabled={deliveryDone}
-                    onClick={() =>
-                      setPhotoConfirmations((prev) => ({ ...prev, [order.id]: !prev[order.id] }))
-                    }
-                    className={`w-full p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-colors ${
-                      deliveryDone || photoConfirmations[order.id]
-                        ? 'bg-amber-50 border-amber-300 text-amber-900'
-                        : 'bg-cream border-emerald-900/15 text-emerald-900/70 hover:bg-amber-50/40'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Camera className="w-4 h-4 text-harvest-600" />
-                      {dropoffDone
-                        ? `POD Captured: ${delivery?.dropoff_photo_ref}`
-                        : deliveryDone
-                        ? 'Delivery marked complete'
-                        : photoConfirmations[order.id]
-                        ? 'Crate Photo & Chef Signature Attached ✓'
-                        : 'Tap to Attach Drop-Off Photo & Crate Check'}
-                    </span>
-                    <span
-                      className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                        deliveryDone || photoConfirmations[order.id]
-                          ? 'bg-emerald-600 justify-end'
-                          : 'bg-emerald-900/20 justify-start'
-                      }`}
-                    >
-                      <span className="w-4 h-4 rounded-full bg-white shadow" />
-                    </span>
-                  </button>
-
-                  <motion.button
-                    whileTap={{ scale: 0.97 }}
-                    disabled={deliveryDone || !pickupDone || deliveryStatus !== 'ARRIVED_AT_DESTINATION' || busyId === order.id}
-                    onClick={() => handleVerifyDropoff(order.id)}
-                    className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
-                      deliveryDone
-                        ? 'bg-emerald-200/70 text-emerald-950 cursor-default'
-                        : !pickupDone
-                        ? 'bg-emerald-900/10 text-emerald-900/40 cursor-not-allowed'
-                        : 'bg-harvest-600 hover:bg-harvest-700 text-white shadow-sm'
-                    }`}
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    {deliveryDone
-                      ? dropoffDone ? 'Delivered & Verified' : 'Delivery complete'
-                      : !pickupDone
-                      ? 'Complete Farm Pickup Weigh-In First'
-                      : deliveryStatus !== 'ARRIVED_AT_DESTINATION'
-                      ? 'Advance delivery to destination first'
-                      : 'Mark Delivered'}
-                  </motion.button>
+                  {delivery && (
+                    <DeliveryProofSection
+                      deliveryId={delivery.delivery_id}
+                      lang={lang}
+                      canSubmit={!deliveryDone && pickupDone && deliveryStatus === 'ARRIVED_AT_DESTINATION'}
+                      quantityLimit={Number(delivery.actual_pickup_weight_kg || delivery.expected_weight_kg)}
+                      onSubmitted={() => {
+                        void loadDeliveries();
+                        void loadAvailability();
+                        setTrackingRefresh((refresh) => refresh + 1);
+                        showToast('Proof saved. Delivery completed.');
+                      }}
+                    />
+                  )}
                 </div>
               </div>
             </motion.div>

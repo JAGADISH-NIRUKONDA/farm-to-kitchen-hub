@@ -27,6 +27,7 @@ function makeClient({
   pickupStatus = 'PICKED_UP',
   pickupVerified = true,
   activeOthers = 0,
+  proofExists = false,
 } = {}) {
   const state = { driverId, assignmentStatus, status, pickupStatus, pickupVerified, activeOthers, orderStatus: 'In Transit', availability: 'on_delivery', history: [] };
   const calls = [];
@@ -37,6 +38,7 @@ function makeClient({
       if (sql.includes('FROM deliveries WHERE id = $1 FOR UPDATE')) {
         return state.exists === false ? { rows: [] } : { rows: [{ id: params[0], order_id: 40, driver_id: state.driverId, assignment_status: state.assignmentStatus, pickup_status: state.pickupStatus, pickup_verified: state.pickupVerified, delivery_status: state.status }] };
       }
+      if (sql.includes('FROM delivery_proofs WHERE delivery_id = $1')) return { rows: proofExists ? [{ '?column?': 1 }] : [] };
       if (sql.includes('UPDATE deliveries') && sql.includes('SET delivery_status = $1')) {
         if (state.status !== params[3]) return { rows: [] };
         state.status = params[0];
@@ -146,9 +148,15 @@ test('rejects malformed delivery IDs and unexpected request fields', async (t) =
   assert.equal(dbAccessed, false);
 });
 
-test('completes delivery, restores availability when idle, and preserves ON_DELIVERY when other jobs remain', async (t) => {
+test('requires saved proof before DELIVERED status and preserves completion availability behavior', async (t) => {
   let current = makeClient({ status: 'ARRIVED_AT_DESTINATION', pickupStatus: 'PICKED_UP' });
   t.mock.method(db, 'getClient', async () => current.client);
+  const missingProof = await invoke(updateDeliveryStatus, { body: { status: 'DELIVERED' } });
+  assert.equal(missingProof.statusCode, 409);
+  assert.equal(missingProof.body.code, 'PROOF_REQUIRED');
+  assert.equal(current.state.orderStatus, 'In Transit');
+
+  current = makeClient({ status: 'ARRIVED_AT_DESTINATION', pickupStatus: 'PICKED_UP', proofExists: true });
   const completed = await invoke(updateDeliveryStatus, { body: { status: 'DELIVERED' } });
   assert.equal(completed.statusCode, 200);
   assert.equal(current.state.assignmentStatus, 'completed');
@@ -156,7 +164,7 @@ test('completes delivery, restores availability when idle, and preserves ON_DELI
   assert.equal(current.state.availability, 'available');
   assert.equal(current.state.history[0].previous_status, 'ARRIVED_AT_DESTINATION');
 
-  current = makeClient({ status: 'ARRIVED_AT_DESTINATION', activeOthers: 1 });
+  current = makeClient({ status: 'ARRIVED_AT_DESTINATION', activeOthers: 1, proofExists: true });
   const withOther = await invoke(updateDeliveryStatus, { body: { status: 'DELIVERED' } });
   assert.equal(withOther.statusCode, 200);
   assert.equal(current.state.availability, 'on_delivery');

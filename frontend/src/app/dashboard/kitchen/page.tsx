@@ -26,6 +26,7 @@ import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
 import { BulkCartDrawer } from '@/components/kitchen/BulkCartDrawer';
 import { GstInvoiceModal } from '@/components/kitchen/GstInvoiceModal';
 import { DeliveryTrackingTimeline } from '@/components/delivery/DeliveryTrackingTimeline';
+import { DeliveryProofSection } from '@/components/delivery/DeliveryProofSection';
 
 const CATEGORIES: ProduceCategory[] = [
   'All',
@@ -420,7 +421,14 @@ function KitchenDashboardContent() {
               <OrderStepper status={order.status} lang={lang} />
 
               {order.delivery && (
-                <DeliveryTrackingTimeline deliveryId={order.delivery.delivery_id} lang={lang} />
+                <>
+                  <DeliveryTrackingTimeline deliveryId={order.delivery.delivery_id} lang={lang} />
+                  <DeliveryProofSection
+                    deliveryId={order.delivery.delivery_id}
+                    lang={lang}
+                    quantityLimit={Number(order.delivery.actual_pickup_weight_kg || order.delivery.expected_weight_kg)}
+                  />
+                </>
               )}
 
               <div className="pt-2 border-t border-emerald-900/10 flex flex-wrap items-center justify-between gap-2 text-xs">
