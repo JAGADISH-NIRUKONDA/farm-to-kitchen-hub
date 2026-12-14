@@ -1,25 +1,31 @@
+const env = require('../config/env');
+const sendApiError = require('./apiErrorResponse');
+
 function notFoundHandler(req, res) {
-  res.status(404).json({
-    error: `Route not found: ${req.method} ${req.originalUrl}`,
-  });
+  return sendApiError(res, 404, 'Route not found.', { code: 'ROUTE_NOT_FOUND' });
 }
 
 function errorHandler(err, req, res, _next) {
   console.error('[API Error]', err);
 
   if (err.code === '23505') {
-    return res.status(409).json({ error: 'Duplicate record conflict.' });
+    return sendApiError(res, 409, 'Duplicate record conflict.', { code: 'DUPLICATE_RECORD' });
   }
   if (err.code === '23503') {
-    return res.status(400).json({ error: 'Referenced record does not exist.' });
+    return sendApiError(res, 400, 'Referenced record does not exist.', { code: 'INVALID_REFERENCE' });
   }
   if (err.code === '23514') {
-    return res.status(400).json({ error: 'Data constraint validation failed.' });
+    return sendApiError(res, 400, 'Data constraint validation failed.', { code: 'VALIDATION_ERROR' });
   }
 
   const status = err.statusCode || 500;
-  return res.status(status).json({
-    error: err.message || 'Internal server error',
+  const isServerError = status >= 500;
+  const message = isServerError && env.nodeEnv === 'production'
+    ? 'Internal server error.'
+    : err.message;
+  return sendApiError(res, status, message, {
+    code: err.code && typeof err.code === 'string' ? err.code : undefined,
+    details: err.validationDetails,
   });
 }
 
