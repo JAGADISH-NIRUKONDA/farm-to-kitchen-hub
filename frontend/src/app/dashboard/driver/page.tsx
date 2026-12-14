@@ -5,12 +5,15 @@ import { motion } from 'framer-motion';
 import {
   Camera,
   CheckCircle2,
+  Edit3,
   MapPin,
-  Navigation,
   Phone,
+  Save,
   Scale,
   Snowflake,
   Truck,
+  UserRound,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiFetch } from '@/lib/api';
@@ -18,6 +21,7 @@ import { formatINR } from '@/lib/i18n';
 import { Order } from '@/types';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { OrderStepper } from '@/components/ui/OrderStepper';
+import { getLocalDateKey, summarizeDriverDeliveries } from '@/lib/driverDashboardSummary';
 
 type DriverAvailabilityStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'ON_DELIVERY';
 
@@ -27,19 +31,71 @@ interface DriverAvailability {
   active_deliveries: number;
 }
 
+interface DriverProfile {
+  user_id: number;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  vehicle_type: string | null;
+  vehicle_registration: string | null;
+  license_number: string | null;
+  village_or_city: string;
+  verification_status: string;
+}
+
+type DriverProfileDraft = Omit<DriverProfile, 'user_id' | 'verification_status'> & {
+  email: string;
+  vehicle_type: string;
+  vehicle_registration: string;
+  license_number: string;
+};
+
 function DriverDashboardContent() {
   const { user, lang } = useAuth();
   const [deliveries, setDeliveries] = useState<Order[]>([]);
+  const [deliveriesLoading, setDeliveriesLoading] = useState(true);
+  const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
   const [weightInputs, setWeightInputs] = useState<Record<number, string>>({});
   const [tempInputs, setTempInputs] = useState<Record<number, string>>({});
   const [photoConfirmations, setPhotoConfirmations] = useState<Record<number, boolean>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastIsError, setToastIsError] = useState(false);
+  const [profile, setProfile] = useState<DriverProfile | null>(null);
+  const [profileDraft, setProfileDraft] = useState<DriverProfileDraft | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [availability, setAvailability] = useState<DriverAvailability | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(true);
   const [availabilitySaving, setAvailabilitySaving] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [availabilitySuccess, setAvailabilitySuccess] = useState<string | null>(null);
+
+  const loadProfile = useCallback(async () => {
+    if (!user || user.role !== 'driver') return;
+    setProfileLoading(true);
+    try {
+      const res = await apiFetch<{ data: { profile: DriverProfile } }>('/drivers/profile');
+      const nextProfile = res.data.profile;
+      setProfile(nextProfile);
+      setProfileDraft({
+        full_name: nextProfile.full_name || '',
+        phone: nextProfile.phone || '',
+        email: nextProfile.email || '',
+        vehicle_type: nextProfile.vehicle_type || '',
+        vehicle_registration: nextProfile.vehicle_registration || '',
+        license_number: nextProfile.license_number || '',
+        village_or_city: nextProfile.village_or_city || '',
+      });
+      setProfileError(null);
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Could not load your profile.');
+    } finally {
+      setProfileLoading(false);
+    }
+  }, [user]);
 
   const fetchAvailability = useCallback(async () => {
     const res = await apiFetch<{ data: { availability: DriverAvailability } }>('/drivers/availability');
@@ -59,11 +115,19 @@ function DriverDashboardContent() {
   }, [fetchAvailability, user]);
 
   const loadDeliveries = useCallback(async () => {
-    if (!user || user.role !== 'driver') return;
+    if (!user || user.role !== 'driver' || profileLoading) return;
+    if (!profile || profile.verification_status !== 'verified') {
+      setDeliveries([]);
+      setDeliveriesError(null);
+      setDeliveriesLoading(false);
+      return;
+    }
+    setDeliveriesLoading(true);
     try {
       const res = await apiFetch<{ deliveries: Order[] }>('/deliveries');
-      const list = res.deliveries || [];
+      const list = (res.deliveries || []).filter((order) => order.driver_id === user.user_id);
       setDeliveries(list);
+      setDeliveriesError(null);
 
       const nextWeights: Record<number, string> = {};
       const nextTemps: Record<number, string> = {};
@@ -76,9 +140,15 @@ function DriverDashboardContent() {
       setWeightInputs(nextWeights);
       setTempInputs(nextTemps);
     } catch (err) {
-      console.error('Failed to load driver deliveries:', err);
+      setDeliveriesError(err instanceof Error ? err.message : 'Could not load deliveries.');
+    } finally {
+      setDeliveriesLoading(false);
     }
-  }, [user]);
+  }, [profile, profileLoading, user]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   useEffect(() => {
     loadDeliveries();
@@ -113,9 +183,52 @@ function DriverDashboardContent() {
     }
   };
 
-  const showToast = (msg: string) => {
+  const showToast = (msg: string, isError = false) => {
     setToast(msg);
+    setToastIsError(isError);
     setTimeout(() => setToast(null), 2600);
+  };
+
+  const handleProfileSave = async () => {
+    if (!profile || !profileDraft || profileSaving) return;
+    const editableFields: Array<keyof DriverProfileDraft> = [
+      'full_name', 'phone', 'email', 'vehicle_type', 'vehicle_registration', 'license_number', 'village_or_city',
+    ];
+    const updates = Object.fromEntries(editableFields
+      .filter((field) => profileDraft[field].trim() && profileDraft[field].trim() !== String(profile[field] || '').trim())
+      .map((field) => [field, profileDraft[field].trim()]));
+    if (Object.keys(updates).length === 0) {
+      setProfileEditing(false);
+      return;
+    }
+
+    setProfileSaving(true);
+    setProfileError(null);
+    try {
+      const res = await apiFetch<{ data: { profile: DriverProfile } }>('/drivers/profile', {
+        method: 'PUT',
+        body: JSON.stringify(updates),
+      });
+      const savedProfile = res.data.profile;
+      setProfile(savedProfile);
+      setProfileDraft({
+        full_name: savedProfile.full_name || '',
+        phone: savedProfile.phone || '',
+        email: savedProfile.email || '',
+        vehicle_type: savedProfile.vehicle_type || '',
+        vehicle_registration: savedProfile.vehicle_registration || '',
+        license_number: savedProfile.license_number || '',
+        village_or_city: savedProfile.village_or_city || '',
+      });
+      setProfileEditing(false);
+      showToast('Driver profile updated.');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not update your profile.';
+      setProfileError(message);
+      showToast(message, true);
+    } finally {
+      setProfileSaving(false);
+    }
   };
 
   const handleVerifyPickup = async (orderId: number) => {
@@ -129,9 +242,10 @@ function DriverDashboardContent() {
         }),
       });
       setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
+      await loadAvailability();
       showToast(res.message);
     } catch (err) {
-      console.error(err);
+      showToast(err instanceof Error ? err.message : 'Pickup verification failed.', true);
     } finally {
       setBusyId(null);
     }
@@ -147,16 +261,17 @@ function DriverDashboardContent() {
         }),
       });
       setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
+      await loadAvailability();
       showToast(res.message);
     } catch (err) {
-      console.error(err);
+      showToast(err instanceof Error ? err.message : 'Drop-off verification failed.', true);
     } finally {
       setBusyId(null);
     }
   };
 
-  const activeCount = deliveries.filter((d) => d.status !== 'Delivered').length;
-  const completedCount = deliveries.filter((d) => d.status === 'Delivered').length;
+  const deliverySummary = summarizeDriverDeliveries(deliveries, getLocalDateKey());
+  const isVerified = profile?.verification_status === 'verified';
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-7">
@@ -164,93 +279,210 @@ function DriverDashboardContent() {
         <motion.div
           initial={{ opacity: 0, y: -16 }}
           animate={{ opacity: 1, y: 0 }}
-          className="fixed top-20 right-6 z-40 px-4 py-2.5 rounded-full bg-forest-900 text-white text-xs font-bold shadow-xl flex items-center gap-2"
+          transition={{ type: 'spring', stiffness: 220, damping: 22 }}
+          role={toastIsError ? 'alert' : 'status'}
+          className={`fixed top-20 right-6 z-40 px-4 py-2.5 rounded-full text-white text-xs font-bold shadow-xl flex items-center gap-2 ${toastIsError ? 'bg-red-800' : 'bg-forest-900'}`}
         >
-          <CheckCircle2 className="w-4 h-4 text-emerald-300" />
+          <CheckCircle2 className={`w-4 h-4 ${toastIsError ? 'text-red-200' : 'text-emerald-300'}`} />
           {toast}
         </motion.div>
       )}
 
-      {/* Driver Header */}
-      <div className="glass-card rounded-3xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-3 py-1 rounded-full bg-sky-100 text-sky-900 text-xs font-extrabold border border-sky-200">
-              Cold-Chain Fleet Console
-            </span>
-            <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 flex items-center gap-1">
-              <Snowflake className="w-3.5 h-3.5 text-sky-600" />
-              Reefer Temp Optimal (4°C – 6°C)
+      <motion.header
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 160, damping: 22 }}
+        className="glass-card rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-end justify-between gap-4"
+      >
+        <div>
+          <span className="inline-flex px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200">
+            Driver workspace
+          </span>
+          <h1 className="mt-3 text-2xl sm:text-3xl font-extrabold text-forest-900">
+            {profileLoading ? 'Loading driver profile…' : profile?.full_name || 'Driver dashboard'}
+          </h1>
+          <p className="mt-1 text-sm text-emerald-900/70">Your profile, availability, and delivery activity</p>
+        </div>
+        <span className="text-xs font-semibold text-emerald-900/60">Farm-to-kitchen delivery operations</span>
+      </motion.header>
+
+      <section aria-label="Driver summary" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[
+          { label: "Today's deliveries", value: deliverySummary.today, tone: 'bg-amber-50 border-amber-200 text-amber-900' },
+          { label: 'Completed deliveries', value: deliverySummary.completed, tone: 'bg-emerald-50 border-emerald-200 text-forest-900' },
+          { label: 'Pending deliveries', value: deliverySummary.pending, tone: 'bg-white border-emerald-900/10 text-forest-900' },
+        ].map((item, index) => (
+          <motion.div
+            key={item.label}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 170, damping: 20, delay: index * 0.04 }}
+            className={`rounded-2xl border p-5 shadow-sm ${item.tone}`}
+          >
+            <p className="text-xs font-bold opacity-75">{item.label}</p>
+            {deliveriesLoading || profileLoading ? (
+              <div className="mt-3 h-8 w-14 rounded-lg bg-emerald-900/10 animate-pulse" />
+            ) : (
+              <p className="mt-2 text-3xl font-extrabold tabular-nums">{isVerified ? item.value : '—'}</p>
+            )}
+          </motion.div>
+        ))}
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 170, damping: 20, delay: 0.12 }}
+          className="rounded-2xl border border-white/70 bg-white p-5 shadow-sm"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs font-bold text-emerald-900/70">Availability</p>
+            <span
+              aria-live="polite"
+              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                availability?.availability_status === 'AVAILABLE'
+                  ? 'bg-emerald-100 text-emerald-900'
+                  : availability?.availability_status === 'ON_DELIVERY'
+                  ? 'bg-sky-100 text-sky-900'
+                  : 'bg-slate-100 text-slate-700'
+              }`}
+            >
+              {availabilityLoading ? 'Loading…' : availability?.availability_status.replace('_', ' ') || 'Unknown'}
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-forest-900">
-            {user?.business_name || 'Suresh Logistics, AP07'}
-          </h1>
-          <p className="text-sm text-emerald-900/70">
-            Driver: <strong>{user?.full_name || 'Suresh Babu'}</strong> • Namburu & Mangalagiri Farms → Guntur Kitchens
-          </p>
+          <button
+            type="button"
+            onClick={handleAvailabilityToggle}
+            disabled={availabilityLoading || availabilitySaving || !availability || availability.availability_status === 'ON_DELIVERY'}
+            aria-pressed={availability?.availability_status === 'AVAILABLE'}
+            className="mt-3 w-full px-3 py-2.5 rounded-xl bg-forest-900 hover:bg-forest-800 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {availabilityLoading ? 'Loading status…' : availabilitySaving ? 'Updating…' : availability?.availability_status === 'AVAILABLE' ? 'Go offline' : 'Go online'}
+          </button>
+          {availability?.availability_status === 'ON_DELIVERY' && (
+            <p className="mt-2 text-[10px] text-sky-900/75">Managed while deliveries are active</p>
+          )}
+          {availabilityError && <p role="alert" className="mt-2 text-[11px] text-red-700">{availabilityError}</p>}
+          {availabilitySuccess && <p role="status" className="mt-2 text-[11px] text-emerald-800">{availabilitySuccess}</p>}
+        </motion.div>
+      </section>
+
+      <section aria-labelledby="driver-profile-heading" className="glass-card rounded-3xl p-5 sm:p-7">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.16em] font-bold text-emerald-800/65">Account</p>
+            <h2 id="driver-profile-heading" className="mt-1 text-xl font-extrabold text-forest-900">Driver profile</h2>
+          </div>
+          {!profileLoading && profile && !profileEditing && (
+            <button type="button" onClick={() => { setProfileError(null); setProfileEditing(true); }} className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-900/15 bg-white hover:bg-emerald-50 text-sm font-bold text-forest-900">
+              <Edit3 className="w-4 h-4" /> Edit profile
+            </button>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="px-4 py-3 rounded-2xl bg-white border border-emerald-900/15 min-w-[205px]">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11px] font-bold text-emerald-900/70">Availability</span>
-              <span
-                aria-live="polite"
-                className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                  availability?.availability_status === 'AVAILABLE'
-                    ? 'bg-emerald-100 text-emerald-900'
-                    : availability?.availability_status === 'ON_DELIVERY'
-                    ? 'bg-sky-100 text-sky-900'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {availabilityLoading
-                  ? 'Loading…'
-                  : availability?.availability_status.replace('_', ' ') || 'Unavailable'}
+        {profileLoading ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Loading profile">
+            {Array.from({ length: 8 }).map((_, index) => <div key={index} className="h-[68px] rounded-2xl bg-emerald-900/5 animate-pulse" />)}
+          </div>
+        ) : profileError && !profile ? (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">
+            {profileError}<button type="button" onClick={loadProfile} className="ml-3 underline font-bold">Retry</button>
+          </div>
+        ) : profile && profileDraft ? (
+          <>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-forest-900 px-3 py-1.5 text-xs font-bold text-white">
+                <UserRound className="w-3.5 h-3.5" /> {profile.full_name}
+              </span>
+              <span className={`rounded-full px-3 py-1.5 text-xs font-bold ${isVerified ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}`}>
+                Verification: {profile.verification_status.replace('_', ' ')}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={handleAvailabilityToggle}
-              disabled={availabilityLoading || availabilitySaving || !availability || availability.availability_status === 'ON_DELIVERY'}
-              aria-pressed={availability?.availability_status === 'AVAILABLE'}
-              className="mt-2 w-full px-3 py-2 rounded-xl bg-forest-900 text-white text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {availabilityLoading ? 'Loading status…' : availabilitySaving ? 'Updating…' : availability?.availability_status === 'AVAILABLE' ? 'Go offline' : 'Go online'}
-            </button>
-            {availability?.availability_status === 'ON_DELIVERY' && (
-              <p className="mt-1 text-[10px] text-sky-900/75">Managed while deliveries are active</p>
+            {profileEditing ? (
+              <form onSubmit={(event) => { event.preventDefault(); handleProfileSave(); }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  ['full_name', 'Full name'], ['phone', 'Phone'], ['email', 'Email'],
+                  ['vehicle_type', 'Vehicle type'], ['vehicle_registration', 'Vehicle registration'],
+                  ['license_number', 'Driving licence'], ['village_or_city', 'Village / city'],
+                ].map(([field, label]) => (
+                  <label key={field} className="text-xs font-bold text-emerald-900/70">
+                    {label}
+                    <input
+                      value={profileDraft[field as keyof DriverProfileDraft]}
+                      onChange={(event) => setProfileDraft((current) => current ? { ...current, [field]: event.target.value } : current)}
+                      className="mt-1.5 w-full rounded-xl border border-emerald-900/15 bg-white px-3 py-2.5 text-sm font-medium text-forest-900 outline-none focus:border-forest-700"
+                    />
+                  </label>
+                ))}
+                {profileError && <p role="alert" className="sm:col-span-2 lg:col-span-4 text-sm text-red-700">{profileError}</p>}
+                <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap gap-2">
+                  <button type="submit" disabled={profileSaving} className="inline-flex items-center gap-2 rounded-xl bg-forest-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">
+                    <Save className="w-4 h-4" /> {profileSaving ? 'Saving…' : 'Save changes'}
+                  </button>
+                  <button type="button" disabled={profileSaving} onClick={() => { setProfileEditing(false); setProfileError(null); }} className="inline-flex items-center gap-2 rounded-xl border border-emerald-900/15 bg-white px-4 py-2.5 text-sm font-bold text-forest-900 disabled:opacity-60">
+                    <X className="w-4 h-4" /> Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {[
+                  ['Phone', profile.phone], ['Email', profile.email], ['Vehicle type', profile.vehicle_type],
+                  ['Vehicle registration', profile.vehicle_registration], ['Driving licence', profile.license_number],
+                  ['Village / city', profile.village_or_city],
+                ].map(([label, value]) => (
+                  <div key={label} className="rounded-2xl border border-emerald-900/10 bg-white/75 px-4 py-3">
+                    <p className="text-[11px] font-bold text-emerald-900/55">{label}</p>
+                    <p className="mt-1 break-words text-sm font-semibold text-forest-900">{value || 'Not provided'}</p>
+                  </div>
+                ))}
+              </div>
             )}
-            {availabilityError && <p role="alert" className="mt-1 text-[10px] text-red-700">{availabilityError}</p>}
-            {availabilitySuccess && <p role="status" className="mt-1 text-[10px] text-emerald-800">{availabilitySuccess}</p>}
-          </div>
-          <div className="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-center">
-            <span className="text-[11px] font-bold text-amber-800 block">Active Stops</span>
-            <span className="text-2xl font-extrabold text-amber-900 tabular-nums">{activeCount}</span>
-          </div>
-          <div className="px-4 py-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
-            <span className="text-[11px] font-bold text-emerald-800 block">Delivered</span>
-            <span className="text-2xl font-extrabold text-forest-900 tabular-nums">{completedCount}</span>
-          </div>
-        </div>
-      </div>
+          </>
+        ) : null}
+      </section>
 
-      {/* Connected Route Timeline Cards */}
-      <div className="relative pl-4 sm:pl-6 space-y-6 before:content-[''] before:absolute before:left-[15px] sm:before:left-[23px] before:top-6 before:bottom-6 before:w-0.5 before:bg-gradient-to-b before:from-forest-900 before:via-harvest-500 before:to-emerald-500">
+      <section aria-labelledby="delivery-overview-heading" className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.16em] font-bold text-emerald-800/65">Operations</p>
+            <h2 id="delivery-overview-heading" className="mt-1 text-xl font-extrabold text-forest-900">Delivery overview</h2>
+          </div>
+          {isVerified && !deliveriesLoading && <span className="text-xs text-emerald-900/60">{deliveries.length} assigned</span>}
+        </div>
+
+        {deliveriesLoading ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" aria-label="Loading deliveries">
+            {[0, 1].map((item) => <div key={item} className="h-48 rounded-3xl bg-white shadow-sm animate-pulse" />)}
+          </div>
+        ) : !isVerified ? (
+          <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 sm:p-6 text-sm text-amber-950" role="status">
+            Delivery operations become available after your driver profile is verified. Your current status is <strong>{profile?.verification_status || 'pending'}</strong>.
+          </div>
+        ) : deliveriesError ? (
+          <div className="rounded-3xl border border-red-200 bg-red-50 p-5 text-sm text-red-800" role="alert">
+            {deliveriesError}<button type="button" onClick={loadDeliveries} className="ml-3 underline font-bold">Retry</button>
+          </div>
+        ) : deliveries.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-emerald-900/20 bg-white/70 px-5 py-12 text-center">
+            <Truck className="mx-auto h-9 w-9 text-emerald-800/45" />
+            <h3 className="mt-3 font-bold text-forest-900">No deliveries assigned</h3>
+            <p className="mt-1 text-sm text-emerald-900/60">Your delivery routes will appear here when they are assigned.</p>
+          </div>
+        ) : (
+        <div className="relative pl-4 sm:pl-6 space-y-6 before:content-[''] before:absolute before:left-[15px] sm:before:left-[23px] before:top-6 before:bottom-6 before:w-0.5 before:bg-gradient-to-b before:from-forest-900 before:via-harvest-500 before:to-emerald-500">
         {deliveries.map((order, idx) => {
           const delivery = order.delivery;
           const pickupDone = Boolean(delivery?.pickup_verified);
           const dropoffDone = Boolean(delivery?.dropoff_verified);
           const uniqueVillages = Array.from(new Set(order.items.map((i) => i.farmer_village)));
-          const firstFarmerPhone = order.items[0]?.farmer_phone || '+91 94401 33445';
+          const firstFarmerPhone = order.items[0]?.farmer_phone;
 
           return (
             <motion.div
               key={order.id}
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: idx * 0.06 }}
+              transition={{ type: 'spring', stiffness: 150, damping: 20, delay: Math.min(idx * 0.04, 0.2) }}
               className="relative glass-card rounded-3xl p-5 sm:p-6 space-y-5"
             >
               {/* Timeline node dot */}
@@ -271,10 +503,7 @@ function DriverDashboardContent() {
                       {order.order_code}
                     </span>
                     <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-forest-900 text-xs font-bold">
-                      {delivery?.crate_code || `CRT-${order.id}`}
-                    </span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold flex items-center gap-1 tabular-nums">
-                      <Navigation className="w-3 h-3" /> 14.2 km corridor
+                      {delivery?.crate_code || `Delivery ${order.id}`}
                     </span>
                   </div>
                   <p className="text-sm font-bold text-forest-900 flex items-center gap-2">
@@ -284,13 +513,15 @@ function DriverDashboardContent() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={`tel:${firstFarmerPhone}`}
-                    className="px-3.5 py-2 rounded-xl bg-white border border-emerald-900/15 hover:bg-emerald-50 text-xs font-bold text-forest-900 flex items-center gap-1.5"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-emerald-700" />
-                    Call Farmer
-                  </a>
+                  {firstFarmerPhone && (
+                    <a
+                      href={`tel:${firstFarmerPhone}`}
+                      className="px-3.5 py-2 rounded-xl bg-white border border-emerald-900/15 hover:bg-emerald-50 text-xs font-bold text-forest-900 flex items-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-emerald-700" />
+                      Call Farmer
+                    </a>
+                  )}
                   <a
                     href={`tel:${order.kitchen_phone}`}
                     className="px-3.5 py-2 rounded-xl bg-white border border-emerald-900/15 hover:bg-emerald-50 text-xs font-bold text-forest-900 flex items-center gap-1.5"
@@ -459,7 +690,9 @@ function DriverDashboardContent() {
             </motion.div>
           );
         })}
-      </div>
+        </div>
+        )}
+      </section>
     </div>
   );
 }

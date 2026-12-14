@@ -111,7 +111,8 @@ async function getProfile(req, res, next) {
     const result = await db.query(
       `SELECT u.user_id, u.full_name, u.phone, u.email, u.village_or_area,
               dp.vehicle_type, dp.vehicle_registration, dp.license_number,
-              dp.verification_status
+              COALESCE(dp.verification_status,
+                       CASE WHEN u.verified THEN 'verified' ELSE 'pending' END) AS verification_status
        FROM users u
        LEFT JOIN driver_profiles dp ON dp.driver_id = u.user_id
        WHERE u.user_id = $1 AND u.role = 'driver'`,

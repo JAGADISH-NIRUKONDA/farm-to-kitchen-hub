@@ -71,6 +71,10 @@ Responses use the standard success envelope `{ success, message, data }`. A driv
 
 The existing `driver_profiles.availability_status` field is reused. Apply `backend/database/migration_054_driver_availability.sql` after migration 051 on existing databases to allow the workflow-managed `on_delivery` value; fresh schema bootstraps include the same constraint.
 
+### Driver Dashboard
+
+`/dashboard/driver` loads the current driver profile and availability from `/api/drivers/profile` and `/api/drivers/availability`, and displays delivery counts from assigned `/api/deliveries` records. Driver earnings are omitted because the API has no driver payout source. Pending drivers can review and edit their profile and availability, while backend verification middleware blocks delivery listing and actions until their profile is verified.
+
 ---
 
 ## Database Schema Diagram (PostgreSQL)
