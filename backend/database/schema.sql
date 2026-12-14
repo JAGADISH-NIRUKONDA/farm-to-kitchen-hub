@@ -100,6 +100,9 @@ CREATE TABLE deliveries (
     pickup_status VARCHAR(30)
         CHECK (pickup_status IN ('ASSIGNED', 'ARRIVED_AT_FARM', 'PICKUP_IN_PROGRESS', 'PICKED_UP')),
     pickup_status_updated_at TIMESTAMPTZ,
+    delivery_status VARCHAR(30)
+        CHECK (delivery_status IN ('PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_DESTINATION', 'DELIVERED')),
+    delivery_status_updated_at TIMESTAMPTZ,
     route_name VARCHAR(140) NOT NULL,
     crate_code VARCHAR(40) NOT NULL,
     cold_chain_temp_c NUMERIC(4,1) NOT NULL DEFAULT 5.4,
@@ -128,6 +131,21 @@ CREATE TABLE delivery_pickup_status_history (
 
 CREATE INDEX idx_delivery_pickup_history_delivery_time
     ON delivery_pickup_status_history (delivery_id, created_at, id);
+
+CREATE TABLE delivery_status_history (
+    id BIGSERIAL PRIMARY KEY,
+    delivery_id INTEGER NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+    previous_status VARCHAR(30)
+        CHECK (previous_status IS NULL OR previous_status IN ('PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_DESTINATION', 'DELIVERED')),
+    new_status VARCHAR(30) NOT NULL
+        CHECK (new_status IN ('PICKED_UP', 'IN_TRANSIT', 'ARRIVED_AT_DESTINATION', 'DELIVERED')),
+    updated_by INTEGER NOT NULL REFERENCES users(user_id),
+    notes VARCHAR(500),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_delivery_status_history_delivery_time
+    ON delivery_status_history (delivery_id, created_at, id);
 
 CREATE TABLE payouts (
     id SERIAL PRIMARY KEY,

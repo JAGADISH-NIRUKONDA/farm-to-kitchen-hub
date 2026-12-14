@@ -24,13 +24,21 @@ import { OrderStepper } from '@/components/ui/OrderStepper';
 import { getLocalDateKey, summarizeDriverDeliveries } from '@/lib/driverDashboardSummary';
 import { latestPickupEvent, nextPickupStatus, PICKUP_STEPS } from '@/lib/driverPickupProgress';
 import type { PickupProgressStatus } from '@/lib/driverPickupProgress';
+import { DELIVERY_STEPS, latestDeliveryEvent, nextDeliveryStatus } from '@/lib/driverDeliveryProgress';
+import type { DeliveryProgressStatus } from '@/lib/driverDeliveryProgress';
 
 type DriverAvailabilityStatus = 'AVAILABLE' | 'UNAVAILABLE' | 'ON_DELIVERY';
 type PickupStatus = PickupProgressStatus;
+type DeliveryStatus = DeliveryProgressStatus;
 
 interface PickupTimeline {
   pickup: { status: PickupStatus; pickup_status_updated_at: string | null };
   history: Array<{ status: PickupStatus; notes: string | null; created_at: string }>;
+}
+
+interface DeliveryTimeline {
+  delivery: { status: DeliveryStatus | null; delivery_status_updated_at: string | null };
+  history: Array<{ previous_status: DeliveryStatus | null; new_status: DeliveryStatus; notes: string | null; created_at: string }>;
 }
 
 interface DriverAvailability {
@@ -64,6 +72,7 @@ function DriverDashboardContent() {
   const [deliveriesLoading, setDeliveriesLoading] = useState(true);
   const [deliveriesError, setDeliveriesError] = useState<string | null>(null);
   const [pickupTimelines, setPickupTimelines] = useState<Record<number, PickupTimeline>>({});
+  const [deliveryTimelines, setDeliveryTimelines] = useState<Record<number, DeliveryTimeline>>({});
   const [weightInputs, setWeightInputs] = useState<Record<number, string>>({});
   const [tempInputs, setTempInputs] = useState<Record<number, string>>({});
   const [photoConfirmations, setPhotoConfirmations] = useState<Record<number, boolean>>({});
@@ -138,17 +147,20 @@ function DriverDashboardContent() {
       setDeliveries(list);
       setDeliveriesError(null);
 
-      const pickupEntries = await Promise.all(list.map(async (order) => {
+      const timelineEntries = await Promise.all(list.map(async (order) => {
         const deliveryId = order.delivery?.delivery_id;
         if (!deliveryId) return null;
         try {
           const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${deliveryId}/pickup`);
-          return [deliveryId, pickup.data] as const;
+          const delivery = await apiFetch<{ data: DeliveryTimeline }>(`/deliveries/${deliveryId}/status`);
+          return [deliveryId, pickup.data, delivery.data] as const;
         } catch {
           return null;
         }
       }));
-      setPickupTimelines(Object.fromEntries(pickupEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null)) as Record<number, PickupTimeline>);
+      const loadedTimelines = timelineEntries.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+      setPickupTimelines(Object.fromEntries(loadedTimelines.map(([id, pickup]) => [id, pickup])) as Record<number, PickupTimeline>);
+      setDeliveryTimelines(Object.fromEntries(loadedTimelines.map(([id, _pickup, delivery]) => [id, delivery])) as Record<number, DeliveryTimeline>);
 
       const nextWeights: Record<number, string> = {};
       const nextTemps: Record<number, string> = {};
@@ -274,6 +286,12 @@ function DriverDashboardContent() {
         } catch {
           // The weigh-in succeeded; keep the timeline snapshot and avoid showing a false failure.
         }
+        try {
+          const delivery = await apiFetch<{ data: DeliveryTimeline }>(`/deliveries/${deliveryId}/status`);
+          setDeliveryTimelines((prev) => ({ ...prev, [deliveryId]: delivery.data }));
+        } catch {
+          // Keep the pickup response successful if only the timeline refresh fails.
+        }
       }
       await loadAvailability();
       showToast(res.message);
@@ -312,7 +330,38 @@ function DriverDashboardContent() {
     }
   };
 
-  const handleVerifyDropoff = async (orderId: number) => {
+  const advanceDeliveryStatus = async (order: Order, status: DeliveryStatus) => {
+    const deliveryId = order.delivery?.delivery_id;
+    if (!deliveryId) return;
+    setBusyId(order.id);
+    try {
+      const result = await apiFetch<{ data: { delivery: DeliveryTimeline['delivery']; event: DeliveryTimeline['history'][number] }; message: string }>(
+        `/deliveries/${deliveryId}/status`,
+        { method: 'PATCH', body: JSON.stringify({ status }) },
+      );
+      const previous = deliveryTimelines[deliveryId];
+      setDeliveryTimelines((current) => ({
+        ...current,
+        [deliveryId]: {
+          delivery: result.data.delivery,
+          history: [...(previous?.history || []), result.data.event],
+        },
+      }));
+      setDeliveries((current) => current.map((item) => item.id === order.id && item.delivery
+        ? { ...item, delivery: { ...item.delivery, delivery_status: status, delivery_status_updated_at: result.data.delivery.delivery_status_updated_at } }
+        : item));
+      showToast('Delivery progress updated.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update delivery progress.', true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleVerifyDropoff = async (order: Order) => {
+    const orderId = order.id;
+    const deliveryId = order.delivery?.delivery_id;
+    if (!deliveryId) return;
     setBusyId(orderId);
     try {
       const res = await apiFetch<{ order: Order; message: string }>(`/deliveries/${orderId}/dropoff`, {
@@ -322,6 +371,12 @@ function DriverDashboardContent() {
         }),
       });
       setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
+      try {
+        const status = await apiFetch<{ data: DeliveryTimeline }>(`/deliveries/${deliveryId}/status`);
+        setDeliveryTimelines((prev) => ({ ...prev, [deliveryId]: status.data }));
+      } catch {
+        // Preserve the current screen state if the completion response's timeline refresh fails.
+      }
       await loadAvailability();
       showToast(res.message);
     } catch (err) {
@@ -539,6 +594,10 @@ function DriverDashboardContent() {
           const pickupSteps = PICKUP_STEPS;
           const pickupNextStep = nextPickupStatus(pickupStatus);
           const dropoffDone = Boolean(delivery?.dropoff_verified);
+          const deliveryTimeline = delivery ? deliveryTimelines[delivery.delivery_id] : undefined;
+          const deliveryStatus = deliveryTimeline?.delivery.status || delivery?.delivery_status || null;
+          const deliveryNextStep = deliveryStatus ? nextDeliveryStatus(deliveryStatus) : null;
+          const deliveryDone = dropoffDone || deliveryStatus === 'DELIVERED';
           const uniqueVillages = Array.from(new Set(order.items.map((i) => i.farmer_village)));
           const firstFarmerPhone = order.items[0]?.farmer_phone;
 
@@ -598,6 +657,39 @@ function DriverDashboardContent() {
               </div>
 
               <OrderStepper status={order.status} lang={lang} />
+
+              <section className="rounded-2xl border border-emerald-900/10 bg-white/80 p-4" aria-label="Delivery progress timeline">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-forest-900">Delivery progress</h3>
+                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-extrabold ${deliveryStatus === 'DELIVERED' ? 'bg-emerald-100 text-emerald-950' : 'bg-sky-100 text-sky-950'}`}>
+                    {deliveryStatus ? deliveryStatus.replace(/_/g, ' ') : 'PICKUP REQUIRED'}
+                  </span>
+                </div>
+                <ol className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {DELIVERY_STEPS.map((step) => {
+                    const event = deliveryTimeline ? latestDeliveryEvent(deliveryTimeline.history, step) : null;
+                    const complete = deliveryStatus ? DELIVERY_STEPS.indexOf(step) <= DELIVERY_STEPS.indexOf(deliveryStatus) : false;
+                    return (
+                      <li key={step} className={`rounded-lg border px-2 py-2 ${complete ? 'border-sky-300 bg-sky-50' : 'border-emerald-900/10 bg-white/70'}`}>
+                        <p className={`text-[10px] font-bold ${complete ? 'text-forest-900' : 'text-emerald-900/45'}`}>{step.replace(/_/g, ' ')}</p>
+                        <p className="mt-1 text-[9px] text-emerald-900/60">{event ? new Date(event.created_at).toLocaleString() : 'Not reached'}</p>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {deliveryNextStep && deliveryNextStep !== 'DELIVERED' && (
+                  <button
+                    type="button"
+                    disabled={busyId === order.id}
+                    onClick={() => advanceDeliveryStatus(order, deliveryNextStep)}
+                    className="mt-3 rounded-lg bg-forest-900 px-3 py-2 text-[11px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {busyId === order.id ? 'Updating delivery…' : `Mark ${deliveryNextStep.replace(/_/g, ' ').toLowerCase()}`}
+                  </button>
+                )}
+                {!deliveryStatus && <p className="mt-2 text-[11px] text-amber-900">Complete pickup weigh-in before starting delivery progress.</p>}
+                {deliveryStatus === 'ARRIVED_AT_DESTINATION' && !dropoffDone && <p className="mt-2 text-[11px] text-emerald-900/65">Confirm drop-off below to complete this delivery.</p>}
+              </section>
 
               {/* Two-Column Stop Details: Farm Pickup Weigh-In vs Kitchen Drop-off POD */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -707,7 +799,7 @@ function DriverDashboardContent() {
 
                 <div
                   className={`p-4 rounded-2xl border space-y-3 ${
-                    dropoffDone ? 'bg-emerald-50/70 border-emerald-300' : 'bg-white border-emerald-900/15'
+                    deliveryDone ? 'bg-emerald-50/70 border-emerald-300' : 'bg-white border-emerald-900/15'
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -717,9 +809,9 @@ function DriverDashboardContent() {
                         Stop 2: {order.kitchen_business || order.kitchen_name}
                       </h3>
                     </div>
-                    {dropoffDone && (
+                    {deliveryDone && (
                       <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-forest-900 text-white">
-                        Delivered
+                        {dropoffDone ? 'Delivered' : 'Delivery complete'}
                       </span>
                     )}
                   </div>
@@ -733,12 +825,12 @@ function DriverDashboardContent() {
 
                   <button
                     type="button"
-                    disabled={dropoffDone}
+                    disabled={deliveryDone}
                     onClick={() =>
                       setPhotoConfirmations((prev) => ({ ...prev, [order.id]: !prev[order.id] }))
                     }
                     className={`w-full p-2.5 rounded-xl border text-xs font-bold flex items-center justify-between transition-colors ${
-                      dropoffDone || photoConfirmations[order.id]
+                      deliveryDone || photoConfirmations[order.id]
                         ? 'bg-amber-50 border-amber-300 text-amber-900'
                         : 'bg-cream border-emerald-900/15 text-emerald-900/70 hover:bg-amber-50/40'
                     }`}
@@ -747,13 +839,15 @@ function DriverDashboardContent() {
                       <Camera className="w-4 h-4 text-harvest-600" />
                       {dropoffDone
                         ? `POD Captured: ${delivery?.dropoff_photo_ref}`
+                        : deliveryDone
+                        ? 'Delivery marked complete'
                         : photoConfirmations[order.id]
                         ? 'Crate Photo & Chef Signature Attached ✓'
                         : 'Tap to Attach Drop-Off Photo & Crate Check'}
                     </span>
                     <span
                       className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                        dropoffDone || photoConfirmations[order.id]
+                        deliveryDone || photoConfirmations[order.id]
                           ? 'bg-emerald-600 justify-end'
                           : 'bg-emerald-900/20 justify-start'
                       }`}
@@ -764,10 +858,10 @@ function DriverDashboardContent() {
 
                   <motion.button
                     whileTap={{ scale: 0.97 }}
-                    disabled={dropoffDone || !pickupDone || busyId === order.id}
+                    disabled={deliveryDone || !pickupDone || deliveryStatus !== 'ARRIVED_AT_DESTINATION' || busyId === order.id}
                     onClick={() => handleVerifyDropoff(order.id)}
                     className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
-                      dropoffDone
+                      deliveryDone
                         ? 'bg-emerald-200/70 text-emerald-950 cursor-default'
                         : !pickupDone
                         ? 'bg-emerald-900/10 text-emerald-900/40 cursor-not-allowed'
@@ -775,10 +869,12 @@ function DriverDashboardContent() {
                     }`}
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    {dropoffDone
-                      ? 'Delivered & Verified'
+                    {deliveryDone
+                      ? dropoffDone ? 'Delivered & Verified' : 'Delivery complete'
                       : !pickupDone
                       ? 'Complete Farm Pickup Weigh-In First'
+                      : deliveryStatus !== 'ARRIVED_AT_DESTINATION'
+                      ? 'Advance delivery to destination first'
                       : 'Mark Delivered'}
                   </motion.button>
                 </div>

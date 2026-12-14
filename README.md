@@ -92,6 +92,29 @@ Apply `backend/database/migration_057_pickup_status.sql` after migration 056 on 
 
 The driver dashboard loads the status history for each assigned delivery and shows the four pickup steps with timestamps. Drivers can advance the first three steps from the pickup card; the existing weigh-in action completes pickup verification.
 
+### Delivery Status API
+
+Apply `backend/database/migration_058_delivery_status.sql` after migration 057 on existing databases. It adds delivery progress state and a timestamp to the existing `deliveries` row, plus `delivery_status_history` with previous/new values, actor, notes, and timestamps. Existing picked-up, in-transit, and completed rows are backfilled.
+
+- `GET /api/deliveries/:deliveryId/status` requires a driver or admin JWT. Admins can view any delivery; drivers can view only their own. The response includes current state and audit history.
+- `PATCH /api/deliveries/:deliveryId/status` requires the authenticated, verified assigned driver and accepts `{ "status": "IN_TRANSIT", "notes": "Optional note" }`.
+- Transitions are sequential: `PICKED_UP` → `IN_TRANSIT` → `ARRIVED_AT_DESTINATION` → `DELIVERED`. `IN_TRANSIT` requires the pickup status and weighed pickup verification to be complete. Updates lock the delivery row and write status/history in one transaction; completed deliveries reject further updates with `409`.
+- `DELIVERED` completes the assignment and order. Driver availability is recalculated after completion and returns to `available` only when no other active deliveries remain. This API does not add a new proof-of-delivery requirement; the existing drop-off endpoint remains available, and stricter POD enforcement is left for PR 060.
+
+The driver dashboard shows delivery states and event timestamps below the pickup timeline. Drivers advance transit and destination statuses there; the existing drop-off action completes delivery.
+
+### Delivery Progress API
+
+Apply `backend/database/migration_058_delivery_status.sql` after migration 057 on existing databases. It reuses the `deliveries` row for the current delivery status and adds `delivery_status_history` for each previous/new status, actor, optional note, and timestamp. Existing pickup-verified and completed orders are backfilled.
+
+- `GET /api/deliveries/:deliveryId/status` requires a driver or admin JWT. Admins can view any status; drivers can view only deliveries assigned to them.
+- `PATCH /api/deliveries/:deliveryId/status` requires a verified driver JWT for the assigned driver and accepts `{ "status": "IN_TRANSIT", "notes": "Optional note" }`.
+- Sequential transitions: `PICKED_UP` → `IN_TRANSIT` → `ARRIVED_AT_DESTINATION` → `DELIVERED`. Transit is blocked until pickup is both `PICKED_UP` and weighed/verified. Repeated or skipped transitions return `409`.
+- Updates lock the delivery row and update status/history in one transaction. `DELIVERED` also completes the assignment/order and recalculates availability; the driver becomes `available` only when no other active assignments remain. Completed deliveries are immutable through this API.
+- Existing drop-off verification remains available after `ARRIVED_AT_DESTINATION` and continues recording its current proof fields. The current server does not enforce an actual POD upload, so strict POD enforcement remains for PR 060.
+
+The driver dashboard displays delivery status and event timestamps alongside pickup progress. It allows the driver to mark transit and destination arrival; the existing drop-off action records final completion.
+
 ### Driver Dashboard
 
 `/dashboard/driver` loads the current driver profile and availability from `/api/drivers/profile` and `/api/drivers/availability`, and displays delivery counts from assigned `/api/deliveries` records. Driver earnings are omitted because the API has no driver payout source. Pending drivers can review and edit their profile and availability, while backend verification middleware blocks delivery listing and actions until their profile is verified.
@@ -108,6 +131,7 @@ erDiagram
     orders ||--|{ order_items : "contains"
     produce_listings ||--o{ order_items : "fulfilled from"
     orders ||--|| deliveries : "tracked by"
+    deliveries ||--o{ delivery_status_history : "status audit"
     orders ||--|{ payouts : "splits into"
     users ||--o{ payouts : "receives (farmer)"
     users ||--o| driver_profiles : "has driver profile"
@@ -186,6 +210,9 @@ erDiagram
         serial id PK
         int order_id FK
         int driver_id FK
+        varchar pickup_status
+        varchar delivery_status
+        timestamptz delivery_status_updated_at
         varchar route_name
         varchar crate_code
         numeric cold_chain_temp_c
@@ -193,6 +220,16 @@ erDiagram
         numeric actual_pickup_weight_kg
         boolean pickup_verified
         boolean dropoff_verified
+    }
+
+    delivery_status_history {
+        bigint id PK
+        int delivery_id FK
+        varchar previous_status
+        varchar new_status
+        int updated_by FK
+        varchar notes
+        timestamptz created_at
     }
 
     payouts {
