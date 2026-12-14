@@ -17,7 +17,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { apiFetch } from '@/lib/api';
 import { formatINR, timeAgoLabel } from '@/lib/i18n';
-import { CartItem, Order, ProduceCategory, ProduceListing } from '@/types';
+import { CartItem, Order, OrderStatus, ProduceCategory, ProduceListing } from '@/types';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { CropBadge, FreshHarvestPulse } from '@/components/ui/CropBadge';
 import { OrderStepper } from '@/components/ui/OrderStepper';
@@ -33,6 +33,15 @@ const CATEGORIES: ProduceCategory[] = [
   'Root Veg',
   'Fruits',
   'Spices',
+];
+
+const ORDER_STATUS_FILTERS: Array<'All Orders' | OrderStatus> = [
+  'All Orders',
+  'Pending',
+  'Harvested',
+  'Quality Checked',
+  'In Transit',
+  'Delivered',
 ];
 
 const containerVariants = {
@@ -52,6 +61,7 @@ function KitchenDashboardContent() {
   const { user, lang } = useAuth();
   const [produce, setProduce] = useState<ProduceListing[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'All Orders' | OrderStatus>('All Orders');
   const [category, setCategory] = useState<ProduceCategory>('All');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -96,6 +106,11 @@ function KitchenDashboardContent() {
       return matchesCat && matchesSearch;
     });
   }, [produce, category, search]);
+
+  const filteredOrders = useMemo(() => {
+    if (orderStatusFilter === 'All Orders') return orders;
+    return orders.filter((order) => order.status === orderStatusFilter);
+  }, [orders, orderStatusFilter]);
 
   const addToCart = (item: ProduceListing, addKg: number) => {
     setCheckoutError(null);
@@ -383,8 +398,52 @@ function KitchenDashboardContent() {
           </p>
         </div>
 
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1" aria-label="Filter orders by status">
+            {ORDER_STATUS_FILTERS.map((status) => {
+              const active = orderStatusFilter === status;
+              const count = status === 'All Orders'
+                ? orders.length
+                : orders.filter((order) => order.status === status).length;
+
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setOrderStatusFilter(status)}
+                  className={`relative px-3.5 py-2 rounded-full text-xs font-bold whitespace-nowrap transition-colors ${
+                    active ? 'text-white' : 'text-forest-900 bg-white/70 border border-emerald-900/10 hover:bg-emerald-50'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="kitchen-order-status-pill"
+                      className="absolute inset-0 rounded-full bg-forest-900"
+                    />
+                  )}
+                  <span className="relative z-10">{status}</span>
+                  <span className={`relative z-10 ml-1.5 tabular-nums ${active ? 'text-emerald-100' : 'text-emerald-900/55'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="shrink-0 text-xs text-emerald-900/65" aria-live="polite">
+            Showing {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'}
+          </p>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {orders.map((order) => (
+          {filteredOrders.length === 0 ? (
+            <div className="lg:col-span-2 glass-card rounded-3xl p-8 text-center space-y-2">
+              <p className="font-bold text-forest-900">No orders match this status</p>
+              <p className="text-xs text-emerald-900/65">
+                Choose another status or select All Orders to see your orders.
+              </p>
+            </div>
+          ) : filteredOrders.map((order) => (
             <motion.div
               key={order.id}
               initial={{ opacity: 0, y: 12 }}
