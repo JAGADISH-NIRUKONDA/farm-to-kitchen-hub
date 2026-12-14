@@ -4,6 +4,7 @@ const deliveryController = require('../controllers/deliveryController');
 const assignmentController = require('../controllers/deliveryAssignmentController');
 const pickupStatusController = require('../controllers/pickupStatusController');
 const deliveryStatusController = require('../controllers/deliveryStatusController');
+const deliveryTrackingController = require('../controllers/deliveryTrackingController');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { requireVerifiedDriver } = require('../middleware/verifiedDriver');
 
@@ -12,6 +13,7 @@ router.post('/assign', authenticateJWT, requireRole('admin'), assignmentControll
 router.get('/assigned', authenticateJWT, requireRole('driver'), requireVerifiedDriver, assignmentController.listAssigned);
 router.get('/:deliveryId/pickup', authenticateJWT, requireRole('driver', 'admin'), requireVerifiedDriver, pickupStatusController.getPickupStatus);
 router.get('/:deliveryId/status', authenticateJWT, requireRole('driver', 'admin'), requireVerifiedDriver, deliveryStatusController.getDeliveryStatus);
+router.get('/:deliveryId/tracking', authenticateJWT, requireRole('kitchen', 'driver', 'admin'), requireVerifiedDriver, deliveryTrackingController.getTracking);
 router.patch('/:deliveryId/status', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryStatusController.updateDeliveryStatus);
 router.get('/', authenticateJWT, requireRole('driver', 'admin'), requireVerifiedDriver, deliveryController.listDriverDeliveries);
 router.patch('/:deliveryId/pickup', authenticateJWT, requireRole('driver'), requireVerifiedDriver, (req, res, next) => {

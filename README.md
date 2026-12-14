@@ -115,6 +115,14 @@ Apply `backend/database/migration_058_delivery_status.sql` after migration 057 o
 
 The driver dashboard displays delivery status and event timestamps alongside pickup progress. It allows the driver to mark transit and destination arrival; the existing drop-off action records final completion.
 
+### Delivery Tracking Timeline
+
+- `GET /api/deliveries/:deliveryId/tracking` returns the delivery's assignment, pickup and delivery progress as one chronological timeline. It reads assignment timestamps from `deliveries`, pickup events from `delivery_pickup_status_history`, and transit/completion events from `delivery_status_history`; it does not create duplicate event records.
+- Access requires a kitchen, driver, or admin JWT. A driver may view only an assigned delivery, a kitchen may view deliveries for its own orders, and an admin may view any delivery. Drivers must be verified; unrelated roles receive `403`, and unknown delivery IDs receive `404`.
+- Events include their status, timestamp, notes, and actor where available. Assignment confirmation is shown as `DELIVERY_ASSIGNED`; a separate driver acceptance event is not supported by the assignment workflow.
+- Kitchen and driver dashboards show completed and pending stages, current status, last update, and permitted driver details. The timeline refreshes every 30 seconds and cancels its timer and in-flight request when it unmounts. Labels follow the existing English/Telugu language setting.
+- No database migration is required; the timeline reuses the existing delivery and status-history structures.
+
 ### Driver Dashboard
 
 `/dashboard/driver` loads the current driver profile and availability from `/api/drivers/profile` and `/api/drivers/availability`, and displays delivery counts from assigned `/api/deliveries` records. Driver earnings are omitted because the API has no driver payout source. Pending drivers can review and edit their profile and availability, while backend verification middleware blocks delivery listing and actions until their profile is verified.

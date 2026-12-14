@@ -25,6 +25,7 @@ import { CutoffTimer } from '@/components/ui/CutoffTimer';
 import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
 import { BulkCartDrawer } from '@/components/kitchen/BulkCartDrawer';
 import { GstInvoiceModal } from '@/components/kitchen/GstInvoiceModal';
+import { DeliveryTrackingTimeline } from '@/components/delivery/DeliveryTrackingTimeline';
 
 const CATEGORIES: ProduceCategory[] = [
   'All',
@@ -417,6 +418,10 @@ function KitchenDashboardContent() {
               </div>
 
               <OrderStepper status={order.status} lang={lang} />
+
+              {order.delivery && (
+                <DeliveryTrackingTimeline deliveryId={order.delivery.delivery_id} lang={lang} />
+              )}
 
               <div className="pt-2 border-t border-emerald-900/10 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="text-emerald-900/70 tabular-nums">
