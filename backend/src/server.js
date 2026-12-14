@@ -5,6 +5,7 @@ const morgan = require('morgan');
 const env = require('./config/env');
 const db = require('./config/db');
 const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
+const sendApiError = require('./middleware/apiErrorResponse');
 
 const authRoutes = require('./routes/authRoutes');
 const produceRoutes = require('./routes/produceRoutes');
@@ -29,7 +30,8 @@ app.get('/api/health', async (_req, res) => {
     await db.query('SELECT 1');
     res.json({ status: 'ok', database: 'connected', timestamp: new Date().toISOString() });
   } catch (err) {
-    res.status(503).json({ status: 'degraded', database: 'disconnected', error: err.message });
+    console.error('[Health Check Error]', err);
+    return sendApiError(res, 503, 'Database is unavailable.', { code: 'DATABASE_UNAVAILABLE' });
   }
 });
 
