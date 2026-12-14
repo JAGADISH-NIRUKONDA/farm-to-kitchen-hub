@@ -21,6 +21,9 @@ function sanitizeUser(user) {
     upi_id: user.upi_id || null,
     gstin: user.gstin || null,
     address: user.address || null,
+    city: user.city || null,
+    district: user.district || null,
+    state: user.state || null,
     distance_km: Number(user.distance_km ?? 12),
     rating: Number(user.rating ?? 4.85),
     verified: Boolean(user.verified),
@@ -168,8 +171,141 @@ async function getMe(req, res, next) {
   }
 }
 
+async function registerKitchen(req, res, next) {
+  try {
+    const {
+      business_name,
+      full_name,
+      email,
+      phone,
+      password,
+      confirm_password,
+      address,
+      city,
+      district,
+      state,
+      gstin,
+    } = req.body;
+
+    if (
+      !business_name ||
+      !full_name ||
+      !email ||
+      !phone ||
+      !password ||
+      !address ||
+      !city ||
+      !district ||
+      !state
+    ) {
+      return res.status(400).json({
+        error:
+          'Kitchen name, owner full name, email, phone, password, address, city, district, and state are required.',
+      });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(cleanEmail)) {
+      return res.status(400).json({
+        error: 'Please enter a valid email address.',
+      });
+    }
+
+    const cleanPhone = String(phone).trim();
+    const digitsOnly = cleanPhone.replace(/[\s\-+()]/g, '');
+    if (!/^(\+?91)?[6-9]\d{9}$/.test(digitsOnly) && !/^\d{10,15}$/.test(digitsOnly)) {
+      return res.status(400).json({
+        error: 'Please enter a valid 10-digit phone number.',
+      });
+    }
+
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        error: 'Password must be at least 6 characters long.',
+      });
+    }
+
+    if (confirm_password !== undefined && String(password) !== String(confirm_password)) {
+      return res.status(400).json({
+        error: 'Passwords do not match.',
+      });
+    }
+
+    const cleanGstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
+      return res.status(400).json({
+        error: 'Invalid GSTIN format. Must be a valid 15-character GSTIN.',
+      });
+    }
+
+    const existingEmail = await db.query(
+      'SELECT user_id FROM users WHERE LOWER(email) = LOWER($1)',
+      [cleanEmail]
+    );
+    if (existingEmail.rows.length > 0) {
+      return res.status(409).json({
+        error: 'An account with this email address already exists.',
+      });
+    }
+
+    const baseUsername = cleanEmail
+      .split('@')[0]
+      .replace(/[^a-z0-9_]/gi, '_')
+      .toLowerCase()
+      .slice(0, 30) || 'kitchen';
+    let cleanUsername = baseUsername;
+    const existingUsername = await db.query(
+      'SELECT user_id FROM users WHERE LOWER(username) = LOWER($1)',
+      [cleanUsername]
+    );
+    if (existingUsername.rows.length > 0) {
+      cleanUsername = `${baseUsername.slice(0, 24)}_${Math.floor(1000 + Math.random() * 9000)}`;
+    }
+
+    const passwordHash = await bcrypt.hash(String(password), 10);
+
+    const insertRes = await db.query(
+      `INSERT INTO users (
+        full_name, username, email, password_hash, role, phone,
+        village_or_area, business_name, gstin, address, city, district, state,
+        distance_km, rating, verified
+      )
+      VALUES ($1, $2, $3, $4, 'kitchen', $5, $6, $7, $8, $9, $10, $11, $12, 0.0, 4.85, TRUE)
+      RETURNING *`,
+      [
+        String(full_name).trim(),
+        cleanUsername,
+        cleanEmail,
+        passwordHash,
+        cleanPhone,
+        String(city).trim(),
+        String(business_name).trim(),
+        cleanGstin,
+        String(address).trim(),
+        String(city).trim(),
+        String(district).trim(),
+        String(state).trim(),
+      ]
+    );
+
+    const user = insertRes.rows[0];
+    const token = signToken(user);
+    setAuthCookie(res, token);
+
+    return res.status(201).json({
+      message: 'Kitchen registered successfully.',
+      token,
+      user: sanitizeUser(user),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   register,
+  registerKitchen,
   login,
   logout,
   getMe,
