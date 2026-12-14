@@ -253,10 +253,8 @@ async function createOrder(req, res, next) {
     const gstInr = Number((deliveryFeeInr * 0.05).toFixed(2));
     const totalInr = Number((subtotalInr + deliveryFeeInr + gstInr).toFixed(2));
 
-    const driverRes = await client.query(
-      `SELECT user_id FROM users WHERE role = 'driver' ORDER BY user_id ASC LIMIT 1`
-    );
-    const driverId = driverRes.rows[0] ? driverRes.rows[0].user_id : null;
+    // Delivery assignment is an explicit, verified admin action; never auto-assign a driver here.
+    const driverId = null;
 
     const kitchenRes = await client.query(
       `SELECT business_name, village_or_area FROM users WHERE user_id = $1`,
@@ -403,6 +401,12 @@ async function updateOrderStatus(req, res, next) {
         if (!result.rows[0]) {
           await client.query('ROLLBACK');
           return res.status(404).json({ error: 'Order not found.' });
+        }
+        if (status === 'Delivered') {
+          await client.query(
+            `UPDATE deliveries SET assignment_status = 'completed' WHERE order_id = $1 AND assignment_status = 'assigned'`,
+            [orderId]
+          );
         }
         await syncDriverAvailability(client, orderId, status === 'In Transit');
         await client.query('COMMIT');

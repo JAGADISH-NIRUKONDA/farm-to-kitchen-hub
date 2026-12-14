@@ -71,6 +71,16 @@ Responses use the standard success envelope `{ success, message, data }`. A driv
 
 The existing `driver_profiles.availability_status` field is reused. Apply `backend/database/migration_054_driver_availability.sql` after migration 051 on existing databases to allow the workflow-managed `on_delivery` value; fresh schema bootstraps include the same constraint.
 
+### Delivery Assignment API
+
+Delivery assignment uses the existing one-to-one `deliveries` rows and `orders.driver_id`; no duplicate assignment table is created. Apply `backend/database/migration_056_delivery_assignment.sql` after the driver foundation and availability migrations on existing databases. It adds `assignment_status`, `assigned_at`, and `assigned_by`, backfills existing assigned rows, and indexes assignment status. Fresh schema bootstraps include these fields.
+
+- `GET /api/deliveries/available` requires an admin JWT and returns farmer-ready orders in `Harvested` or `Quality Checked` state with no assignment, plus verified drivers whose availability is `available`.
+- `POST /api/deliveries/assign` requires an admin JWT and accepts `{ "order_id": 123, "driver_id": 45 }`. The driver must have a verified profile and be available; the order must be farmer-ready and eligible, and neither the order nor driver may have a conflicting active assignment. The handler locks rows in a PostgreSQL transaction, stores `assigned`, `assigned_at`, and `assigned_by`, sets both existing driver references, and changes availability to `on_delivery` atomically. Validation failures return `400`, missing resources return `404`, and conflicts return `409`.
+- `GET /api/deliveries/assigned` requires a verified driver JWT and returns only that authenticated driver's active assignments. It does not accept a driver ID from the caller.
+
+New kitchen orders are created unassigned so only the admin assignment API can allocate a verified, available driver. Completing delivery changes the existing assignment status to `completed`.
+
 ### Driver Dashboard
 
 `/dashboard/driver` loads the current driver profile and availability from `/api/drivers/profile` and `/api/drivers/availability`, and displays delivery counts from assigned `/api/deliveries` records. Driver earnings are omitted because the API has no driver payout source. Pending drivers can review and edit their profile and availability, while backend verification middleware blocks delivery listing and actions until their profile is verified.

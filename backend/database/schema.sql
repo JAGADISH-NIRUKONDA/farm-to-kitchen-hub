@@ -93,6 +93,10 @@ CREATE TABLE deliveries (
     id SERIAL PRIMARY KEY,
     order_id INTEGER UNIQUE NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     driver_id INTEGER REFERENCES users(user_id),
+    assignment_status VARCHAR(20) NOT NULL DEFAULT 'unassigned'
+        CHECK (assignment_status IN ('unassigned', 'assigned', 'completed')),
+    assigned_at TIMESTAMPTZ,
+    assigned_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
     route_name VARCHAR(140) NOT NULL,
     crate_code VARCHAR(40) NOT NULL,
     cold_chain_temp_c NUMERIC(4,1) NOT NULL DEFAULT 5.4,
@@ -105,6 +109,8 @@ CREATE TABLE deliveries (
     dropoff_verified_at TIMESTAMPTZ,
     driver_notes TEXT
 );
+
+CREATE INDEX idx_deliveries_assignment_status ON deliveries (assignment_status, order_id);
 
 CREATE TABLE payouts (
     id SERIAL PRIMARY KEY,

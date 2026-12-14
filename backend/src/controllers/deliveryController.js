@@ -96,6 +96,12 @@ async function verifyDropoff(req, res, next) {
       [orderId]
     );
 
+    await client.query(
+      `UPDATE deliveries SET assignment_status = 'completed'
+       WHERE order_id = $1 AND assignment_status = 'assigned'`,
+      [orderId]
+    );
+
     await syncDriverAvailability(client, orderId, false);
 
     await client.query('COMMIT');
