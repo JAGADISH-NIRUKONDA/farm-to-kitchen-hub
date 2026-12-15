@@ -420,7 +420,7 @@ function AdminCommandCenterContent() {
             <p className="text-xs text-emerald-900/65">Search and review registered platform accounts</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 w-full md:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 w-full md:w-auto">
             <div className="relative sm:col-span-1">
               <Search className="w-4 h-4 text-emerald-900/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -463,6 +463,20 @@ function AdminCommandCenterContent() {
               <option value="verified">Verified</option>
               <option value="unverified">Unverified</option>
             </select>
+            {(directorySearch.trim() !== '' || directoryRole !== 'All' || directoryStatus !== 'All') && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDirectorySearch('');
+                  setDirectoryRole('All');
+                  setDirectoryStatus('All');
+                  setDirectoryPage(1);
+                }}
+                className="px-3 py-2.5 rounded-xl bg-white/90 border border-emerald-900/15 text-xs font-semibold text-forest-900 hover:bg-emerald-50 whitespace-nowrap"
+              >
+                Clear Filters
+              </button>
+            )}
           </div>
         </div>
 
