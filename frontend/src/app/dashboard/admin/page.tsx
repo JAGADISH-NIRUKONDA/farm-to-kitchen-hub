@@ -22,6 +22,7 @@ import {
   IndianRupee,
   Leaf,
   Percent,
+  RotateCcw,
   Search,
   Scale,
   Send,
@@ -605,6 +606,16 @@ function AdminCommandCenterContent() {
                 </button>
               );
             })}
+            {statusFilter !== 'All' && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter('All')}
+                className="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap text-forest-900 bg-white/70 border border-emerald-900/10 hover:bg-emerald-50 flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                Clear Filters
+              </button>
+            )}
           </div>
         </div>
 
