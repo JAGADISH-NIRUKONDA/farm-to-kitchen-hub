@@ -246,9 +246,48 @@ async function updateProduce(req, res, next) {
   }
 }
 
+async function getPublicFarmerDetails(req, res, next) {
+  try {
+    const farmerId = Number(req.params.id);
+    if (!Number.isInteger(farmerId) || farmerId <= 0) {
+      return res.status(400).json({ error: 'Invalid farmer ID.' });
+    }
+
+    const farmerRes = await db.query(
+      `SELECT user_id, full_name, business_name, village_or_area,
+              city, district, state, distance_km, rating, verified, created_at
+       FROM users
+       WHERE user_id = $1 AND role = 'farmer'`,
+      [farmerId]
+    );
+
+    const farmer = farmerRes.rows[0];
+    if (!farmer) {
+      return res.status(404).json({ error: 'Farmer not found.' });
+    }
+
+    const produceRes = await db.query(
+      `SELECT p.*, u.full_name AS farmer_name, u.village_or_area AS farmer_village
+       FROM produce_listings p
+       JOIN users u ON u.user_id = p.farmer_id
+       WHERE p.farmer_id = $1 AND p.status = 'active' AND p.available_kg > 0
+       ORDER BY p.created_at DESC`,
+      [farmerId]
+    );
+
+    return res.json({
+      farmer,
+      produce: produceRes.rows.map(formatProduceRow),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   listProduce,
   getFarmerProduce,
   createProduce,
   updateProduce,
+  getPublicFarmerDetails,
 };
