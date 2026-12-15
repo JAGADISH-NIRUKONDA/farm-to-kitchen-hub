@@ -19,6 +19,7 @@ import {
   ChevronRight,
   CheckCircle2,
   Copy,
+  Download,
   IndianRupee,
   Leaf,
   Percent,
@@ -171,6 +172,37 @@ function AdminCommandCenterContent() {
       showToast('Copied!');
     } catch {
       showToast(`Could not copy ${label}`);
+    }
+  };
+
+  const handleExportDirectoryCsv = () => {
+    try {
+      const escapeCsvValue = (value: string | number | null) =>
+        `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const rows = [
+        ['User ID', 'Full Name', 'Email', 'Role', 'Account Status', 'Registration Date'],
+        ...directoryUsers.map((directoryUser) => [
+          directoryUser.user_id,
+          directoryUser.full_name,
+          directoryUser.email,
+          directoryUser.role,
+          directoryUser.account_status,
+          directoryUser.created_at,
+        ]),
+      ];
+      const csv = rows.map((row) => row.map(escapeCsvValue).join(',')).join('\r\n');
+      const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'admin-users.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+      showToast(`Exported ${directoryUsers.length} loaded users`);
+    } catch {
+      showToast('Could not export users to CSV');
     }
   };
 
@@ -444,7 +476,7 @@ function AdminCommandCenterContent() {
             <p className="text-xs text-emerald-900/65">Search and review registered platform accounts</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 w-full md:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 w-full md:w-auto">
             <div className="relative sm:col-span-1">
               <Search className="w-4 h-4 text-emerald-900/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -501,6 +533,16 @@ function AdminCommandCenterContent() {
                 Clear Filters
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleExportDirectoryCsv}
+              disabled={directoryLoading || directoryUsers.length === 0}
+              title="Export currently loaded users"
+              className="px-3 py-2.5 rounded-xl bg-white/90 border border-emerald-900/15 text-xs font-semibold text-forest-900 hover:bg-emerald-50 disabled:opacity-50 whitespace-nowrap flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Export CSV
+            </button>
           </div>
         </div>
 
