@@ -593,6 +593,12 @@ function AdminCommandCenterContent() {
             <h2 className="text-lg font-extrabold text-forest-900 flex items-center gap-2">
               <Sparkles className="w-5 h-5 text-harvest-600" />
               Live Order & Payout Control Table
+              <span
+                aria-live="polite"
+                className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold whitespace-nowrap"
+              >
+                {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'}
+              </span>
             </h2>
             <p className="text-xs text-emerald-900/65">
               Advance orders (Pending → Harvested → In Transit → Delivered) and trigger simulated UPI payouts to farmers
