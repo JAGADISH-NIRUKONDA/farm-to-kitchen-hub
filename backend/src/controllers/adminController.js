@@ -85,6 +85,37 @@ async function listUsers(req, res, next) {
   }
 }
 
+async function listPendingDrivers(req, res, next) {
+  try {
+    const result = await db.query(
+      `SELECT dp.driver_id, u.full_name, u.email, u.phone,
+              dp.vehicle_type, dp.vehicle_registration, dp.license_number,
+              dp.created_at, dp.verification_status
+       FROM driver_profiles dp
+       JOIN users u ON u.user_id = dp.driver_id
+       WHERE dp.verification_status = $1 AND u.role = $2
+       ORDER BY dp.created_at ASC`,
+      ['pending', 'driver']
+    );
+
+    const drivers = result.rows.map((row) => ({
+      driver_id: row.driver_id,
+      full_name: row.full_name,
+      email: row.email,
+      phone: row.phone,
+      vehicle_type: row.vehicle_type,
+      vehicle_registration: row.vehicle_registration,
+      license_number: row.license_number,
+      created_at: row.created_at,
+      verification_status: row.verification_status,
+    }));
+
+    return res.json({ drivers });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getDashboardAnalytics(req, res, next) {
   try {
     const [kpiRes, historyRes, cropRes, payoutSummaryRes] = await Promise.all([
@@ -273,6 +304,7 @@ async function getFarmerPayouts(req, res, next) {
 
 module.exports = {
   listUsers,
+  listPendingDrivers,
   getDashboardAnalytics,
   triggerOrderSplitPayout,
   getFarmerPayouts,
