@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { buildInvoicePdf } = require('../utils/invoicePdf');
 
 const ORDER_STAGES = ['Pending', 'Harvested', 'Quality Checked', 'In Transit', 'Delivered'];
 
@@ -558,12 +559,55 @@ async function getKitchenOrderDetails(req, res, next) {
   }
 }
 
+async function getOrderInvoice(req, res, next) {
+  try {
+    const kitchenId = req.user.user_id || req.user.id;
+    const orderId = Number(req.params.id);
+
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+
+    const orderRes = await db.query(
+      `SELECT o.id, o.order_code, o.status, o.subtotal_inr, o.gst_inr,
+              o.delivery_fee_inr, o.total_inr, o.created_at,
+              u.business_name, u.full_name, u.phone, u.address, u.city, u.district, u.state, u.gstin
+       FROM orders o
+       JOIN users u ON u.user_id = o.kitchen_id
+       WHERE o.id = $1 AND o.kitchen_id = $2`,
+      [orderId, kitchenId]
+    );
+
+    const order = orderRes.rows[0];
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const itemsRes = await db.query(
+      `SELECT oi.crop_name_en, oi.quantity_kg, oi.unit_price_inr, oi.line_total_inr,
+              u.full_name AS farmer_name
+       FROM order_items oi
+       JOIN users u ON u.user_id = oi.farmer_id
+       WHERE oi.order_id = $1`,
+      [orderId]
+    );
+
+    const pdfBuffer = buildInvoicePdf(order, itemsRes.rows);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="INV-${order.order_code}.pdf"`);
+    return res.send(pdfBuffer);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   hydrateOrders,
   createOrder,
   listOrders,
   getKitchenOrderHistory,
   getKitchenOrderDetails,
+  getOrderInvoice,
   updateOrderStatus,
   markFarmerReady,
 };

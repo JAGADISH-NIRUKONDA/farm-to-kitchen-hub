@@ -11,9 +11,10 @@ import {
   AlertCircle,
   Loader2,
   ClipboardCheck,
+  Download,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
-import { apiFetch, ApiError } from '@/lib/api';
+import { apiFetch, ApiError, getStoredToken } from '@/lib/api';
 import { formatINR } from '@/lib/i18n';
 
 interface OrderDetail {
@@ -57,7 +58,36 @@ export default function KitchenOrderDetailsPage() {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [items, setItems] = useState<OrderItemDetail[]>([]);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [invoiceMsg, setInvoiceMsg] = useState<string | null>(null);
+
+  const handleDownloadInvoice = async () => {
+    if (!order) return;
+    setDownloading(true);
+    setInvoiceMsg(null);
+    try {
+      const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api';
+      const token = getStoredToken();
+      const res = await fetch(`${base}/orders/${order.id}/invoice`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+      });
+      if (!res.ok) throw new Error('Failed to download invoice.');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `INV-${order.order_code}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setInvoiceMsg('Invoice downloaded.');
+    } catch {
+      setInvoiceMsg('Unable to download invoice.');
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     if (!orderId) return;
@@ -123,10 +153,27 @@ export default function KitchenOrderDetailsPage() {
                     Placed on {new Date(order.created_at).toLocaleString('en-IN')}
                   </p>
                 </div>
-                <span className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900 border border-emerald-200 self-start sm:self-center">
-                  {order.status}
-                </span>
+                <div className="flex flex-wrap items-center gap-3 self-start sm:self-center">
+                  <span className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900 border border-emerald-200">
+                    {order.status}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDownloadInvoice}
+                    disabled={downloading}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {downloading ? 'Downloading...' : 'Download Invoice'}
+                  </button>
+                </div>
               </div>
+
+              {invoiceMsg && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-semibold text-emerald-900">
+                  {invoiceMsg}
+                </div>
+              )}
 
               {/* Order Tracking Timeline */}
               <div className="bg-white rounded-2xl border border-emerald-100 p-6 shadow-sm">
