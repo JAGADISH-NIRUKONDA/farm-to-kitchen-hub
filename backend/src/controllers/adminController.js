@@ -85,6 +85,48 @@ async function listUsers(req, res, next) {
   }
 }
 
+async function updateUserVerification(req, res, next) {
+  const userIdParam = req.params.userId;
+  const userId = Number(userIdParam);
+  if (!/^[1-9]\d*$/.test(userIdParam) || !Number.isSafeInteger(userId) || userId > 2147483647) {
+    return res.status(400).json({ error: 'User ID must be a positive integer.' });
+  }
+  if (userId === req.user.user_id) {
+    return res.status(403).json({ error: 'Admins cannot change their own verification status.' });
+  }
+
+  const verified = req.body?.verified;
+  if (typeof verified !== 'boolean') {
+    return res.status(400).json({ error: 'The verified field must be a boolean.' });
+  }
+
+  try {
+    const result = await db.query(
+      `UPDATE users
+       SET verified = $1
+       WHERE user_id = $2
+       RETURNING user_id, full_name, role, verified`,
+      [verified, userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      user: {
+        user_id: row.user_id,
+        full_name: row.full_name,
+        role: row.role,
+        verified: row.verified,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function listPendingDrivers(req, res, next) {
   try {
     const result = await db.query(
@@ -361,6 +403,7 @@ async function getFarmerPayouts(req, res, next) {
 
 module.exports = {
   listUsers,
+  updateUserVerification,
   listPendingDrivers,
   updateDriverVerification,
   getDashboardAnalytics,
