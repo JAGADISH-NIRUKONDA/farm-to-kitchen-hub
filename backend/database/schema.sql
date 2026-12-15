@@ -204,3 +204,18 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
 CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
     ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
     WHERE role = 'driver';
+
+CREATE TABLE recurring_orders (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    quantity_kg NUMERIC(10,2) NOT NULL CHECK (quantity_kg > 0),
+    frequency VARCHAR(20) NOT NULL CHECK (frequency IN ('daily', 'weekly', 'biweekly', 'monthly')),
+    start_date DATE NOT NULL,
+    end_date DATE,
+    next_run_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'cancelled')),
+    last_run_at TIMESTAMPTZ,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
