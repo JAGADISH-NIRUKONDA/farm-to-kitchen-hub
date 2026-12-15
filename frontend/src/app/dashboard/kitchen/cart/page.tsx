@@ -13,6 +13,7 @@ import {
   PackageOpen,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
+import { calculateCartTotals, calculateItemSubtotal } from '@/lib/cartCalculations';
 import { formatINR } from '@/lib/i18n';
 
 export interface CartItemUI {
@@ -63,9 +64,7 @@ export default function KitchenCartPage() {
     setFeedback('Cart cleared.');
   };
 
-  const totalItems = items.length;
-  const totalQuantity = items.reduce((sum, i) => sum + i.quantity_kg, 0);
-  const subtotal = items.reduce((sum, i) => sum + i.price_per_kg * i.quantity_kg, 0);
+  const totals = calculateCartTotals(items);
 
   return (
     <AuthGuard allowedRoles={['kitchen']}>
@@ -179,7 +178,7 @@ export default function KitchenCartPage() {
 
                       <div className="text-right min-w-[80px]">
                         <p className="font-bold text-gray-900 text-sm">
-                          {formatINR(item.price_per_kg * item.quantity_kg)}
+                          {formatINR(calculateItemSubtotal(item.price_per_kg, item.quantity_kg))}
                         </p>
                       </div>
 
@@ -206,19 +205,37 @@ export default function KitchenCartPage() {
                   <div className="space-y-2.5 text-sm">
                     <div className="flex justify-between text-gray-600">
                       <span>Items</span>
-                      <span className="font-semibold text-gray-900">{totalItems}</span>
+                      <span className="font-semibold text-gray-900">{totals.itemCount}</span>
                     </div>
                     <div className="flex justify-between text-gray-600">
                       <span>Total Quantity</span>
-                      <span className="font-semibold text-gray-900">{totalQuantity} kg</span>
+                      <span className="font-semibold text-gray-900">
+                        {Object.entries(totals.quantitiesByUnit)
+                          .map(([unit, qty]) => `${qty} ${unit}`)
+                          .join(', ') || '0 kg'}
+                      </span>
                     </div>
                     <div className="flex justify-between text-gray-600">
                       <span>Subtotal</span>
-                      <span className="font-semibold text-gray-900">{formatINR(subtotal)}</span>
+                      <span className="font-semibold text-gray-900">{formatINR(totals.subtotal)}</span>
                     </div>
+                    {totals.taxAmount > 0 && (
+                      <div className="flex justify-between text-gray-600">
+                        <span>Tax</span>
+                        <span className="font-semibold text-gray-900">{formatINR(totals.taxAmount)}</span>
+                      </div>
+                    )}
+                    {totals.deliveryCharge > 0 && (
+                      <div className="flex justify-between text-gray-600">
+                        <span>Delivery</span>
+                        <span className="font-semibold text-gray-900">
+                          {formatINR(totals.deliveryCharge)}
+                        </span>
+                      </div>
+                    )}
                     <div className="pt-3 border-t border-gray-100 flex justify-between text-base font-bold text-emerald-900">
                       <span>Estimated Total</span>
-                      <span>{formatINR(subtotal)}</span>
+                      <span>{formatINR(totals.total)}</span>
                     </div>
                   </div>
 
