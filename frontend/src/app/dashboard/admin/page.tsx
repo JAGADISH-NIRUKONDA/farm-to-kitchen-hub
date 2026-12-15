@@ -68,7 +68,9 @@ interface DirectoryResponse {
   pagination: { page: number; limit: number; total: number };
 }
 
-const DIRECTORY_PAGE_SIZE = 10;
+const DIRECTORY_PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
+type DirectoryPageSize = (typeof DIRECTORY_PAGE_SIZE_OPTIONS)[number];
+const DIRECTORY_PAGE_SIZE: DirectoryPageSize = 10;
 const DIRECTORY_ROLES: DirectoryRoleFilter[] = ['All', 'kitchen', 'farmer', 'driver', 'admin'];
 
 function formatRegistrationDate(value: string) {
@@ -87,11 +89,16 @@ function AdminCommandCenterContent() {
   const [commandCenterRefreshing, setCommandCenterRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([]);
-  const [directoryPagination, setDirectoryPagination] = useState({ page: 1, limit: DIRECTORY_PAGE_SIZE, total: 0 });
+  const [directoryPagination, setDirectoryPagination] = useState<DirectoryResponse['pagination']>({
+    page: 1,
+    limit: DIRECTORY_PAGE_SIZE,
+    total: 0,
+  });
   const [directorySearch, setDirectorySearch] = useState('');
   const [directoryRole, setDirectoryRole] = useState<DirectoryRoleFilter>('All');
   const [directoryStatus, setDirectoryStatus] = useState<DirectoryStatusFilter>('All');
   const [directoryPage, setDirectoryPage] = useState(1);
+  const [directoryPageSize, setDirectoryPageSize] = useState<DirectoryPageSize>(DIRECTORY_PAGE_SIZE);
   const [directoryReload, setDirectoryReload] = useState(0);
   const [directoryLoading, setDirectoryLoading] = useState(true);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
@@ -123,7 +130,7 @@ function AdminCommandCenterContent() {
     setDirectoryLoading(true);
     setDirectoryError(null);
     const timeout = setTimeout(async () => {
-      const params = new URLSearchParams({ page: String(directoryPage), limit: String(DIRECTORY_PAGE_SIZE) });
+      const params = new URLSearchParams({ page: String(directoryPage), limit: String(directoryPageSize) });
       const search = directorySearch.trim();
       if (search) params.set('search', search);
       if (directoryRole !== 'All') params.set('role', directoryRole);
@@ -148,7 +155,7 @@ function AdminCommandCenterContent() {
       isCurrentRequest = false;
       clearTimeout(timeout);
     };
-  }, [user, directoryPage, directoryReload, directoryRole, directorySearch, directoryStatus]);
+  }, [user, directoryPage, directoryPageSize, directoryReload, directoryRole, directorySearch, directoryStatus]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -444,7 +451,7 @@ function AdminCommandCenterContent() {
             <p className="text-xs text-emerald-900/65">Search and review registered platform accounts</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 w-full md:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 w-full md:w-auto">
             <div className="relative sm:col-span-1">
               <Search className="w-4 h-4 text-emerald-900/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -486,6 +493,21 @@ function AdminCommandCenterContent() {
               <option value="All">All statuses</option>
               <option value="verified">Verified</option>
               <option value="unverified">Unverified</option>
+            </select>
+            <select
+              aria-label="Users per page"
+              value={directoryPageSize}
+              onChange={(event) => {
+                setDirectoryPageSize(Number(event.target.value) as DirectoryPageSize);
+                setDirectoryPage(1);
+              }}
+              className="px-3 py-2.5 rounded-xl bg-white/90 border border-emerald-900/15 text-xs font-semibold text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
+            >
+              {DIRECTORY_PAGE_SIZE_OPTIONS.map((pageSize) => (
+                <option key={pageSize} value={pageSize}>
+                  {pageSize} users per page
+                </option>
+              ))}
             </select>
             {(directorySearch.trim() !== '' || directoryRole !== 'All' || directoryStatus !== 'All') && (
               <button
@@ -612,8 +634,8 @@ function AdminCommandCenterContent() {
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <p className="text-xs text-emerald-900/65" aria-live="polite">
-                Showing {directoryPagination.total === 0 ? 0 : (directoryPagination.page - 1) * directoryPagination.limit + 1}
-                {'–'}{Math.min(directoryPagination.page * directoryPagination.limit, directoryPagination.total)}
+                Showing {directoryPagination.total === 0 ? 0 : (directoryPage - 1) * directoryPageSize + 1}
+                {'–'}{Math.min(directoryPage * directoryPageSize, directoryPagination.total)}
                 {' of '}{directoryPagination.total} users
               </p>
               <div className="flex items-center gap-2">
@@ -627,11 +649,11 @@ function AdminCommandCenterContent() {
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-xs font-semibold text-emerald-900/70">
-                  Page {directoryPagination.page} of {Math.max(1, Math.ceil(directoryPagination.total / directoryPagination.limit))}
+                  Page {directoryPage} of {Math.max(1, Math.ceil(directoryPagination.total / directoryPageSize))}
                 </span>
                 <button
                   type="button"
-                  disabled={directoryLoading || directoryPage * directoryPagination.limit >= directoryPagination.total}
+                  disabled={directoryLoading || directoryPage * directoryPageSize >= directoryPagination.total}
                   onClick={() => setDirectoryPage((page) => page + 1)}
                   className="px-3 py-2 rounded-xl border border-emerald-900/15 bg-white text-forest-900 disabled:opacity-40"
                   aria-label="Next users page"
