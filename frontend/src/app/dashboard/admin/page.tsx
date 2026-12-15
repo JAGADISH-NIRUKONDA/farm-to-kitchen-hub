@@ -930,6 +930,18 @@ function AdminCommandCenterContent() {
                             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>
                           <span className="text-[10px] text-emerald-900/55">{p.status}</span>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleCopyText(p.status, 'Payout Status');
+                            }}
+                            aria-label={`Copy payout status for ${p.farmer_name || 'farmer'} in order ${order.order_code}`}
+                            title={`Copy payout status for ${p.farmer_name || 'farmer'} (${order.order_code})`}
+                            className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
                         </div>
                       ))}
                     </td>
