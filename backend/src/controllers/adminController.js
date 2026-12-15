@@ -116,6 +116,63 @@ async function listPendingDrivers(req, res, next) {
   }
 }
 
+async function updateDriverVerification(req, res, next) {
+  const driverIdParam = req.params.driverId;
+  const driverId = Number(driverIdParam);
+  if (!/^[1-9]\d*$/.test(driverIdParam) || !Number.isSafeInteger(driverId) || driverId > 2147483647) {
+    return res.status(400).json({ error: 'Driver ID must be a positive integer.' });
+  }
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'A JSON body with verification_status is required.' });
+  }
+
+  const { verification_status: status, verification_notes: notes } = body;
+  if (!['verified', 'rejected'].includes(status)) {
+    return res.status(400).json({ error: 'Verification status must be verified or rejected.' });
+  }
+  if (notes !== undefined && typeof notes !== 'string') {
+    return res.status(400).json({ error: 'Verification notes must be a string.' });
+  }
+  if (typeof notes === 'string' && notes.length > 500) {
+    return res.status(400).json({ error: 'Verification notes must be no more than 500 characters.' });
+  }
+
+  try {
+    const result = await db.query(
+      `UPDATE driver_profiles
+       SET verification_status = $1,
+           verification_notes = COALESCE($2, verification_notes),
+           verified_at = CASE WHEN $1 = 'verified' THEN NOW() ELSE NULL END,
+           verified_by = $3,
+           updated_at = NOW()
+       WHERE driver_id = $4
+       RETURNING driver_id, verification_status, verification_notes,
+                 verified_at, verified_by, updated_at`,
+      [status, notes === undefined ? null : notes, req.user.user_id, driverId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Driver profile not found.' });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      driver: {
+        driver_id: row.driver_id,
+        verification_status: row.verification_status,
+        verification_notes: row.verification_notes,
+        verified_at: row.verified_at,
+        verified_by: row.verified_by,
+        updated_at: row.updated_at,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getDashboardAnalytics(req, res, next) {
   try {
     const [kpiRes, historyRes, cropRes, payoutSummaryRes] = await Promise.all([
@@ -305,6 +362,7 @@ async function getFarmerPayouts(req, res, next) {
 module.exports = {
   listUsers,
   listPendingDrivers,
+  updateDriverVerification,
   getDashboardAnalytics,
   triggerOrderSplitPayout,
   getFarmerPayouts,
