@@ -1,5 +1,89 @@
 const db = require('../config/db');
 const { hydrateOrders } = require('./orderController');
+const validatePaginationParams = require('../utils/validatePaginationParams');
+
+const USER_ROLES = ['kitchen', 'farmer', 'driver', 'admin'];
+
+async function listUsers(req, res, next) {
+  try {
+    const searchParam = req.query.search;
+    const role = req.query.role;
+    const status = req.query.status;
+
+    if (searchParam !== undefined && typeof searchParam !== 'string') {
+      return res.status(400).json({ error: 'Search must be a string.' });
+    }
+    const search = (searchParam || '').trim();
+    if (search.length > 100) {
+      return res.status(400).json({ error: 'Search must be no more than 100 characters.' });
+    }
+    if (role !== undefined && (typeof role !== 'string' || !USER_ROLES.includes(role))) {
+      return res.status(400).json({ error: `Role must be one of: ${USER_ROLES.join(', ')}.` });
+    }
+    if (status !== undefined && !['verified', 'unverified'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be verified or unverified.' });
+    }
+
+    const pagination = validatePaginationParams(req.query);
+    if (!pagination.valid) {
+      return res.status(400).json({ error: 'Invalid pagination parameters.', details: pagination.errors });
+    }
+    const offset = (pagination.page - 1) * pagination.limit;
+    if (!Number.isSafeInteger(offset)) {
+      return res.status(400).json({ error: 'Pagination offset exceeds the safe integer range.' });
+    }
+
+    const filters = [];
+    const params = [];
+    if (search) {
+      params.push(`%${search}%`);
+      filters.push(`(full_name ILIKE $${params.length} OR email ILIKE $${params.length})`);
+    }
+    if (role) {
+      params.push(role);
+      filters.push(`role = $${params.length}`);
+    }
+    if (status) {
+      params.push(status === 'verified');
+      filters.push(`verified = $${params.length}`);
+    }
+
+    const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const countResult = await db.query(
+      `SELECT COUNT(*)::int AS total FROM users ${whereClause}`,
+      params
+    );
+    const userParams = [...params, pagination.limit, offset];
+    const usersResult = await db.query(
+      `SELECT user_id, full_name, email, role, verified, created_at
+       FROM users
+       ${whereClause}
+       ORDER BY created_at DESC, user_id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      userParams
+    );
+
+    const users = usersResult.rows.map((row) => ({
+      user_id: row.user_id,
+      full_name: row.full_name,
+      email: row.email,
+      role: row.role,
+      account_status: row.verified ? 'Verified' : 'Unverified',
+      created_at: row.created_at,
+    }));
+
+    return res.json({
+      users,
+      pagination: {
+        page: pagination.page,
+        limit: pagination.limit,
+        total: Number(countResult.rows[0].total),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
 
 async function getDashboardAnalytics(req, res, next) {
   try {
@@ -188,6 +272,7 @@ async function getFarmerPayouts(req, res, next) {
 }
 
 module.exports = {
+  listUsers,
   getDashboardAnalytics,
   triggerOrderSplitPayout,
   getFarmerPayouts,
