@@ -5,6 +5,7 @@ const { authenticateJWT, requireRole } = require('../middleware/auth');
 
 router.get('/', authenticateJWT, orderController.listOrders);
 router.post('/', authenticateJWT, requireRole('kitchen', 'admin'), orderController.createOrder);
+router.post('/from-cart', authenticateJWT, requireRole('kitchen'), orderController.createOrderFromCart);
 router.patch('/:id/status', authenticateJWT, requireRole('admin', 'driver'), orderController.updateOrderStatus);
 router.patch('/:id/farmer-ready', authenticateJWT, requireRole('farmer', 'admin'), orderController.markFarmerReady);
 
