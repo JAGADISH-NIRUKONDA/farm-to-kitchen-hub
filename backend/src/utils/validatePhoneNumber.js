@@ -5,4 +5,28 @@ function isValidPhoneNumber(phone) {
   return INDIAN_PHONE_PATTERN.test(phone.trim());
 }
 
-module.exports = { isValidPhoneNumber };
+const PHONE_PATTERN = /^(?:\+91)?\d{10}$/;
+
+function validatePhoneNumber(value) {
+  if (typeof value !== 'string') {
+    return { valid: false, value: null, error: 'Phone number must be a string.' };
+  }
+
+  const phone = value.trim();
+  const compactPhone = phone.replace(/[\s-]/g, '');
+  if (!compactPhone) {
+    return { valid: false, value: null, error: 'Phone number cannot be empty.' };
+  }
+  if (!PHONE_PATTERN.test(compactPhone)) {
+    return {
+      valid: false,
+      value: null,
+      error: 'Phone number must contain 10 digits with an optional +91 country code.',
+    };
+  }
+
+  return { valid: true, value: phone, error: null };
+}
+
+module.exports = validatePhoneNumber;
+module.exports.isValidPhoneNumber = isValidPhoneNumber;
