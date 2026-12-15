@@ -22,8 +22,33 @@ import { FARMER_COPY, formatINR } from '@/lib/i18n';
 import { Order, Payout, ProduceListing } from '@/types';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { AnimatedCounter } from '@/components/ui/AnimatedCounter';
-import { CropBadge, FreshHarvestPulse } from '@/components/ui/CropBadge';
+import { CropBadge } from '@/components/ui/CropBadge';
 import { HarvestListingDrawer } from '@/components/farmer/HarvestListingDrawer';
+
+function getInventoryStatus(quantity: unknown) {
+  if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity < 0) {
+    return {
+      label: 'Stock unavailable',
+      className: 'bg-slate-100 text-slate-700 border-slate-200',
+    };
+  }
+  if (quantity === 0) {
+    return {
+      label: 'Out of Stock',
+      className: 'bg-rose-100 text-rose-800 border-rose-200',
+    };
+  }
+  if (quantity <= 10) {
+    return {
+      label: 'Low Stock',
+      className: 'bg-amber-100 text-amber-800 border-amber-200',
+    };
+  }
+  return {
+    label: 'In Stock',
+    className: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  };
+}
 
 function FarmerDashboardContent() {
   const { user, lang, setLang } = useAuth();
@@ -357,41 +382,54 @@ function FarmerDashboardContent() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredListings.map((item) => (
-              <motion.div
-                key={item.id}
-                whileHover={{ y: -3 }}
-                className="glass-card rounded-3xl p-5 flex flex-col justify-between gap-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <CropBadge iconKey={item.crop_icon} size="md" />
-                    <div>
-                      <h3 className="font-bold text-base text-forest-900">
-                        {lang === 'te' ? item.name_te : item.name_en}
-                      </h3>
-                      <p className="text-xs text-emerald-900/60">{item.category}</p>
+            {filteredListings.map((item) => {
+              const quantityIsValid =
+                typeof item.available_kg === 'number' &&
+                Number.isFinite(item.available_kg) &&
+                item.available_kg >= 0;
+              const inventoryStatus = getInventoryStatus(item.available_kg);
+
+              return (
+                <motion.div
+                  key={item.id}
+                  whileHover={{ y: -3 }}
+                  className="glass-card rounded-3xl p-5 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <CropBadge iconKey={item.crop_icon} size="md" />
+                      <div>
+                        <h3 className="font-bold text-base text-forest-900">
+                          {lang === 'te' ? item.name_te : item.name_en}
+                        </h3>
+                        <p className="text-xs text-emerald-900/60">{item.category}</p>
+                      </div>
+                    </div>
+                    <span
+                      className={`inline-flex items-center px-2.5 py-1 rounded-full border text-[10px] font-bold whitespace-nowrap ${inventoryStatus.className}`}
+                    >
+                      {inventoryStatus.label}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-900/10 text-xs">
+                    <div className="p-2.5 rounded-xl bg-cream">
+                      <span className="text-emerald-900/60 block text-[11px]">{copy.cropQty}</span>
+                      <span className="font-extrabold text-sm text-forest-900 tabular-nums">
+                        {quantityIsValid ? item.available_kg : '—'} kg
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-cream">
+                      <span className="text-emerald-900/60 block text-[11px]">{copy.pricePerKg}</span>
+                      <span className="font-extrabold text-sm text-forest-900 tabular-nums">
+                        {formatINR(item.price_per_kg)} / kg
+                      </span>
                     </div>
                   </div>
-                  <FreshHarvestPulse label={item.available_kg > 0 ? copy.active : copy.soldOut} />
-                </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-emerald-900/10 text-xs">
-                  <div className="p-2.5 rounded-xl bg-cream">
-                    <span className="text-emerald-900/60 block text-[11px]">{copy.cropQty}</span>
-                    <span className="font-extrabold text-sm text-forest-900 tabular-nums">
-                      {item.available_kg} kg
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-cream">
-                    <span className="text-emerald-900/60 block text-[11px]">{copy.pricePerKg}</span>
-                    <span className="font-extrabold text-sm text-forest-900 tabular-nums">
-                      {formatINR(item.price_per_kg)} / kg
-                    </span>
-                  </div>
-                </div>
-              </motion.div>
-            ))}
+                </motion.div>
+              );
+            })}
           </div>
         )}
       </section>

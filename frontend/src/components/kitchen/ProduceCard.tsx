@@ -93,10 +93,10 @@ export function ProduceCard({ produce }: ProduceCardProps) {
             </p>
           )}
 
-          {produce.village_or_area && (
+          {produce.village && (
             <p className="text-xs text-gray-500 flex items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-              <span className="truncate">{produce.village_or_area}</span>
+              <span className="truncate">{produce.village}</span>
             </p>
           )}
         </div>
