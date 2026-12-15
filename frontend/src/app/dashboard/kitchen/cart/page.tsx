@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -11,9 +11,12 @@ import {
   Trash2,
   ArrowRight,
   PackageOpen,
+  Loader2,
+  AlertCircle,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { calculateCartTotals, calculateItemSubtotal } from '@/lib/cartCalculations';
+import { apiFetch, ApiError } from '@/lib/api';
 import { formatINR } from '@/lib/i18n';
 
 export interface CartItemUI {
@@ -31,37 +34,89 @@ export interface CartItemUI {
 
 export default function KitchenCartPage() {
   const [items, setItems] = useState<CartItemUI[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const updateQuantity = (id: number, delta: number) => {
-    setItems((prev) =>
-      prev.map((item) => {
-        if (item.id !== id) return item;
-        const nextQty = item.quantity_kg + delta;
-        if (nextQty < Math.max(1, item.min_order_kg || 1)) {
-          setFeedback(`Minimum order for ${item.name_en} is ${item.min_order_kg || 1} ${item.unit}.`);
-          return item;
+  useEffect(() => {
+    let active = true;
+    async function loadCart() {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await apiFetch<{ items: CartItemUI[] }>('/cart');
+        if (active) setItems(res.items || []);
+      } catch (err) {
+        if (active) {
+          setError(err instanceof ApiError ? err.message : 'Failed to load saved cart.');
         }
-        if (nextQty > item.available_kg) {
-          setFeedback(`Only ${item.available_kg} ${item.unit} available for ${item.name_en}.`);
-          return item;
-        }
-        setFeedback(null);
-        return { ...item, quantity_kg: nextQty };
-      })
-    );
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    loadCart();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateQuantity = async (id: number, delta: number) => {
+    const target = items.find((i) => i.id === id);
+    if (!target) return;
+    const nextQty = target.quantity_kg + delta;
+    if (nextQty < Math.max(1, target.min_order_kg || 1)) {
+      setFeedback(`Minimum order for ${target.name_en} is ${target.min_order_kg || 1} ${target.unit}.`);
+      return;
+    }
+    if (nextQty > target.available_kg) {
+      setFeedback(`Only ${target.available_kg} ${target.unit} available for ${target.name_en}.`);
+      return;
+    }
+
+    setSyncing(true);
+    setFeedback(null);
+    try {
+      await apiFetch(`/cart/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ quantity_kg: nextQty }),
+      });
+      setItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, quantity_kg: nextQty } : item))
+      );
+    } catch (err) {
+      setFeedback(err instanceof ApiError ? err.message : 'Failed to update quantity.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
-  const removeItem = (id: number, name: string) => {
+  const removeItem = async (id: number, name: string) => {
     if (!window.confirm(`Remove ${name} from your cart?`)) return;
-    setItems((prev) => prev.filter((item) => item.id !== id));
-    setFeedback(`${name} removed from cart.`);
+    setSyncing(true);
+    try {
+      await apiFetch(`/cart/${id}`, { method: 'DELETE' });
+      setItems((prev) => prev.filter((item) => item.id !== id));
+      setFeedback(`${name} removed from cart.`);
+    } catch (err) {
+      setFeedback(err instanceof ApiError ? err.message : 'Failed to remove item.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
-  const clearCart = () => {
+  const clearCart = async () => {
     if (!window.confirm('Clear all items from your cart?')) return;
-    setItems([]);
-    setFeedback('Cart cleared.');
+    setSyncing(true);
+    try {
+      await apiFetch('/cart', { method: 'DELETE' });
+      setItems([]);
+      setFeedback('Cart cleared.');
+    } catch (err) {
+      setFeedback(err instanceof ApiError ? err.message : 'Failed to clear cart.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
   const totals = calculateCartTotals(items);
@@ -106,7 +161,23 @@ export default function KitchenCartPage() {
             </div>
           )}
 
-          {items.length === 0 ? (
+          {loading ? (
+            <div className="bg-white rounded-2xl border border-emerald-100 p-12 flex flex-col items-center justify-center gap-3 shadow-sm">
+              <Loader2 className="h-8 w-8 text-emerald-700 animate-spin" />
+              <p className="text-sm font-medium text-gray-600">Loading your saved cart...</p>
+            </div>
+          ) : error ? (
+            <div
+              role="alert"
+              className="bg-red-50 border border-red-200 rounded-2xl p-6 flex items-start gap-3 text-red-800"
+            >
+              <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-sm font-bold">Unable to load cart</h2>
+                <p className="text-sm mt-1">{error}</p>
+              </div>
+            </div>
+          ) : items.length === 0 ? (
             <div className="bg-white rounded-2xl border border-emerald-100 p-12 text-center shadow-sm">
               <PackageOpen className="h-12 w-12 text-gray-400 mx-auto mb-3" />
               <h2 className="text-lg font-bold text-gray-900">Your cart is empty</h2>
