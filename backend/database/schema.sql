@@ -235,3 +235,13 @@ CREATE TABLE recently_viewed_products (
     viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (kitchen_id, produce_id)
 );
+
+CREATE TABLE notifications (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+    title VARCHAR(160) NOT NULL,
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
