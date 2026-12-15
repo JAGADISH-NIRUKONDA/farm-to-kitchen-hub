@@ -13,6 +13,7 @@ import {
   Sparkles,
   Star,
   Truck,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiFetch } from '@/lib/api';
@@ -278,8 +279,18 @@ function KitchenDashboardContent() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search crop, village (Namburu, Tenali)..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white/90 border border-emerald-900/15 text-xs font-medium text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
+              className="w-full pl-10 pr-10 py-2.5 rounded-full bg-white/90 border border-emerald-900/15 text-xs font-medium text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-50"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
