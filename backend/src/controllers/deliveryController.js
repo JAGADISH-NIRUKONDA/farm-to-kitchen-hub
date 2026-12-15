@@ -132,7 +132,34 @@ async function verifyDropoff(req, res, next) {
   });
 }
 
+async function getLocations(req, res, next) {
+  const id = Number(req.params.deliveryId);
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
+    return res.status(400).json({ error: 'Invalid delivery ID.' });
+  }
+  try {
+    const { rows } = await db.query(
+      `SELECT u.address, u.village_or_area, u.village_te, u.latitude, u.longitude,
+              u.user_id = o.kitchen_id AS destination
+       FROM deliveries d
+       JOIN orders o ON o.id = d.order_id
+       JOIN users u ON u.user_id = o.kitchen_id OR u.user_id IN (
+         SELECT farmer_id FROM order_items WHERE order_id = o.id
+       )
+       WHERE d.id = $1 AND d.driver_id = $2 AND d.assignment_status IN ('assigned', 'completed')
+       ORDER BY destination, u.user_id`,
+      [id, req.user.user_id || req.user.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'Delivery not found.' });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ locations: rows });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
+  getLocations,
   listDriverDeliveries,
   verifyPickup,
   verifyDropoff,

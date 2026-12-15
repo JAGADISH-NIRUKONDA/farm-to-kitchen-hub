@@ -26,6 +26,8 @@ CREATE TABLE users (
     upi_id VARCHAR(120),
     gstin VARCHAR(25),
     address TEXT,
+    latitude DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
+    longitude DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),
     distance_km NUMERIC(5,1) NOT NULL DEFAULT 12.0,
     rating NUMERIC(3,2) NOT NULL DEFAULT 4.85,
     verified BOOLEAN NOT NULL DEFAULT TRUE,
