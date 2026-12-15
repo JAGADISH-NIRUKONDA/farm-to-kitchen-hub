@@ -780,6 +780,7 @@ function AdminCommandCenterContent() {
                   key={st}
                   onClick={() => setStatusFilter(st)}
                   aria-label={`${st}: ${count} ${count === 1 ? 'order' : 'orders'}`}
+                  aria-pressed={active}
                   className={`relative px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${
                     active ? 'text-white' : 'text-forest-900 bg-white/70 border border-emerald-900/10'
                   }`}
