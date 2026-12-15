@@ -898,7 +898,24 @@ function AdminCommandCenterContent() {
                             }`}
                           />
                           <span className="font-semibold text-forest-900">
-                            {p.farmer_name} ({formatINR(p.net_payout_inr)})
+                            {p.farmer_name}
+                          </span>
+                          {p.farmer_name && (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCopyText(p.farmer_name!, 'Farmer Name');
+                              }}
+                              aria-label={`Copy farmer name ${p.farmer_name} in order ${order.order_code}`}
+                              title={`Copy farmer name ${p.farmer_name} (${order.order_code})`}
+                              className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          <span className="font-semibold text-forest-900">
+                            ({formatINR(p.net_payout_inr)})
                           </span>
                           <button
                             type="button"
