@@ -483,6 +483,137 @@ async function markFarmerReady(req, res, next) {
   }
 }
 
+async function createOrderFromCart(req, res, next) {
+  const client = await db.getClient();
+  try {
+    const kitchenId = req.user.user_id || req.user.id;
+    const {
+      business_name,
+      full_name,
+      phone,
+      address,
+      city,
+      district,
+      state,
+      delivery_date,
+      delivery_slot = '6:00 AM - 9:00 AM',
+      notes = '',
+    } = req.body;
+
+    if (
+      !business_name ||
+      !full_name ||
+      !phone ||
+      !address ||
+      !city ||
+      !district ||
+      !state ||
+      !delivery_date
+    ) {
+      return res.status(400).json({ error: 'All required delivery fields must be provided.' });
+    }
+
+    await client.query('BEGIN');
+
+    const cartRes = await client.query(
+      `SELECT c.produce_id, c.quantity_kg,
+              p.farmer_id, p.name_en, p.name_te, p.price_per_kg, p.mandi_price_per_kg, p.status
+       FROM cart_items c
+       JOIN produce_listings p ON p.id = c.produce_id
+       WHERE c.kitchen_id = $1`,
+      [kitchenId]
+    );
+
+    if (cartRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Your cart is empty.' });
+    }
+
+    let subtotalInr = 0;
+    let totalWeightKg = 0;
+    let mandiSavingsInr = 0;
+
+    const preparedItems = cartRes.rows.map((row) => {
+      const qty = Number(row.quantity_kg);
+      const unitPrice = Number(row.price_per_kg);
+      const mandiPrice = Number(row.mandi_price_per_kg || unitPrice);
+      const lineTotal = Number((unitPrice * qty).toFixed(2));
+      subtotalInr += lineTotal;
+      totalWeightKg += qty;
+      mandiSavingsInr += Math.max(0, (mandiPrice - unitPrice) * qty);
+      return {
+        produce_id: row.produce_id,
+        farmer_id: row.farmer_id,
+        crop_name_en: row.name_en,
+        crop_name_te: row.name_te || row.name_en,
+        quantity_kg: qty,
+        unit_price_inr: unitPrice,
+        mandi_price_inr: mandiPrice,
+        line_total_inr: lineTotal,
+      };
+    });
+
+    const totalInr = Number(subtotalInr.toFixed(2));
+    const orderCode = `ORD-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+
+    const orderInsert = await client.query(
+      `INSERT INTO orders (
+         order_code, kitchen_id, delivery_slot, delivery_date, status,
+         subtotal_inr, gst_inr, delivery_fee_inr, total_inr,
+         mandi_savings_inr, total_weight_kg, notes
+       )
+       VALUES ($1, $2, $3, $4, 'Pending', $5, 0, 0, $6, $7, $8, $9)
+       RETURNING id, order_code, status, total_inr, total_weight_kg, delivery_slot, delivery_date, created_at`,
+      [
+        orderCode,
+        kitchenId,
+        delivery_slot,
+        delivery_date,
+        totalInr,
+        totalInr,
+        Number(mandiSavingsInr.toFixed(2)),
+        Number(totalWeightKg.toFixed(2)),
+        String(notes || '').trim(),
+      ]
+    );
+    const order = orderInsert.rows[0];
+
+    for (const item of preparedItems) {
+      await client.query(
+        `INSERT INTO order_items (
+           order_id, produce_id, farmer_id, crop_name_en, crop_name_te,
+           quantity_kg, unit_price_inr, mandi_price_inr, line_total_inr
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          order.id,
+          item.produce_id,
+          item.farmer_id,
+          item.crop_name_en,
+          item.crop_name_te,
+          item.quantity_kg,
+          item.unit_price_inr,
+          item.mandi_price_inr,
+          item.line_total_inr,
+        ]
+      );
+    }
+
+    await client.query(`DELETE FROM cart_items WHERE kitchen_id = $1`, [kitchenId]);
+    await client.query('COMMIT');
+
+    return res.status(201).json({
+      message: 'Order placed successfully.',
+      order,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    return next(err);
+  } finally {
+    client.release();
+  }
+}
+
 async function getKitchenOrderHistory(req, res, next) {
   try {
     const kitchenId = req.user.user_id || req.user.id;
@@ -700,6 +831,7 @@ async function reorderPreviousOrder(req, res, next) {
 module.exports = {
   hydrateOrders,
   createOrder,
+  createOrderFromCart,
   listOrders,
   getKitchenOrderHistory,
   getKitchenOrderDetails,

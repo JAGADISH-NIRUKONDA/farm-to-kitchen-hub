@@ -1,3 +1,10 @@
+const INDIAN_PINCODE_PATTERN = /^[1-9]\d{5}$/;
+
+function isValidPincode(pincode) {
+  if (typeof pincode !== 'string') return false;
+  return INDIAN_PINCODE_PATTERN.test(pincode.trim());
+}
+
 function validatePinCode(value) {
   if (typeof value !== 'string') {
     return { valid: false, value: null, error: 'PIN code must be a string.' };
@@ -11,3 +18,4 @@ function validatePinCode(value) {
 }
 
 module.exports = validatePinCode;
+module.exports.isValidPincode = isValidPincode;
