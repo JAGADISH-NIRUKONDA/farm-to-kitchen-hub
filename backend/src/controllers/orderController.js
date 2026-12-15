@@ -454,10 +454,71 @@ async function markFarmerReady(req, res, next) {
   }
 }
 
+async function getKitchenOrderHistory(req, res, next) {
+  try {
+    const kitchenId = req.user.user_id || req.user.id;
+    const { status, search, startDate, endDate, page = '1', limit = '10' } = req.query;
+
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 10));
+    const offset = (pageNum - 1) * limitNum;
+
+    const conditions = ['o.kitchen_id = $1'];
+    const params = [kitchenId];
+
+    if (status && status !== 'All') {
+      params.push(status);
+      conditions.push(`o.status = $${params.length}`);
+    }
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      conditions.push(`o.order_code ILIKE $${params.length}`);
+    }
+    if (startDate) {
+      params.push(startDate);
+      conditions.push(`o.created_at >= $${params.length}::date`);
+    }
+    if (endDate) {
+      params.push(endDate);
+      conditions.push(`o.created_at < ($${params.length}::date + INTERVAL '1 day')`);
+    }
+
+    const whereClause = conditions.join(' AND ');
+
+    const countRes = await db.query(
+      `SELECT COUNT(*)::int AS total FROM orders o WHERE ${whereClause}`,
+      params
+    );
+    const total = countRes.rows[0]?.total || 0;
+
+    const listParams = [...params, limitNum, offset];
+    const listRes = await db.query(
+      `SELECT o.id, o.order_code, o.status, o.total_inr, o.total_weight_kg,
+              o.delivery_slot, o.delivery_date, o.created_at,
+              COUNT(oi.id)::int AS item_count
+       FROM orders o
+       LEFT JOIN order_items oi ON oi.order_id = o.id
+       WHERE ${whereClause}
+       GROUP BY o.id
+       ORDER BY o.created_at DESC
+       LIMIT $${listParams.length - 1} OFFSET $${listParams.length}`,
+      listParams
+    );
+
+    return res.json({
+      orders: listRes.rows,
+      pagination: { page: pageNum, limit: limitNum, total },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   hydrateOrders,
   createOrder,
   listOrders,
+  getKitchenOrderHistory,
   updateOrderStatus,
   markFarmerReady,
 };
