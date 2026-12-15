@@ -13,6 +13,7 @@ const produceRoutes = require('./routes/produceRoutes');
 const orderRoutes = require('./routes/orderRoutes');
 const deliveryRoutes = require('./routes/deliveryRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const cartRoutes = require('./routes/cartRoutes');
 const driverRoutes = require('./routes/driverRoutes');
 
 const app = express();
@@ -42,6 +43,7 @@ app.use('/api/produce', produceRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/deliveries', deliveryRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/cart', cartRoutes);
 app.use('/api/drivers', driverRoutes);
 
 app.use(notFoundHandler);
