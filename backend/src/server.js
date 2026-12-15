@@ -18,6 +18,7 @@ const notificationRoutes = require('./routes/notificationRoutes');
 const addressRoutes = require('./routes/addressRoutes');
 const deliveryRoutes = require('./routes/deliveryRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const driverProfileRoutes = require('./routes/driverProfileRoutes');
 const driverRoutes = require('./routes/driverRoutes');
 
 const app = express();
@@ -52,6 +53,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/addresses', addressRoutes);
 app.use('/api/deliveries', deliveryRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/drivers', driverProfileRoutes);
 app.use('/api/drivers', driverRoutes);
 
 app.use(notFoundHandler);
