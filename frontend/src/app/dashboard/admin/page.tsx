@@ -900,6 +900,18 @@ function AdminCommandCenterContent() {
                           <span className="font-semibold text-forest-900">
                             {p.farmer_name} ({formatINR(p.net_payout_inr)})
                           </span>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleCopyText(String(p.net_payout_inr), 'Farmer Payout Amount');
+                            }}
+                            aria-label={`Copy payout amount for ${p.farmer_name || 'farmer'} in order ${order.order_code}`}
+                            title={`Copy payout amount for ${p.farmer_name || 'farmer'} (${order.order_code})`}
+                            className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
                           <span className="text-[10px] text-emerald-900/55">{p.status}</span>
                         </div>
                       ))}
