@@ -665,7 +665,23 @@ function AdminCommandCenterContent() {
                           </span>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-emerald-900/70">
-                          {formatRegistrationDate(directoryUser.created_at)}
+                          <div className="flex items-center gap-1.5">
+                            <span>{formatRegistrationDate(directoryUser.created_at)}</span>
+                            {directoryUser.created_at && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void handleCopyText(directoryUser.created_at, 'Registration Date');
+                                }}
+                                aria-label={`Copy registration date for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                                title={`Copy registration date for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                                className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                              >
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
