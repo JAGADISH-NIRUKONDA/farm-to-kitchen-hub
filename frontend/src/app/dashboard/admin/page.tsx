@@ -670,13 +670,27 @@ function AdminCommandCenterContent() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <span className={`inline-flex px-2.5 py-1 rounded-full font-bold ${
-                            directoryUser.account_status === 'Verified'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            {directoryUser.account_status}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`inline-flex px-2.5 py-1 rounded-full font-bold ${
+                              directoryUser.account_status === 'Verified'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {directoryUser.account_status}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCopyText(directoryUser.account_status, 'Account Status');
+                              }}
+                              aria-label={`Copy account status ${directoryUser.account_status} for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                              title={`Copy account status for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                              className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-emerald-900/70">
                           <div className="flex items-center gap-1.5">
