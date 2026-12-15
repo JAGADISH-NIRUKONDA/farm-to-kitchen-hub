@@ -266,11 +266,11 @@ function DriverDashboardContent() {
         }),
       });
       setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
-      const deliveryId = res.order.delivery?.delivery_id;
-      if (deliveryId) {
+      const updatedDeliveryId = res.order.delivery?.delivery_id;
+      if (updatedDeliveryId) {
         try {
-          const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${deliveryId}/pickup`);
-          setPickupTimelines((prev) => ({ ...prev, [deliveryId]: pickup.data }));
+          const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${updatedDeliveryId}/pickup`);
+          setPickupTimelines((prev) => ({ ...prev, [updatedDeliveryId]: pickup.data }));
         } catch {
           // The weigh-in succeeded; keep the timeline snapshot and avoid showing a false failure.
         }
