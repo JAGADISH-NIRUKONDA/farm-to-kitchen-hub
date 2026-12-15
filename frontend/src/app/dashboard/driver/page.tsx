@@ -758,7 +758,7 @@ function DriverDashboardContent() {
                   <motion.button
                     whileTap={{ scale: 0.97 }}
                     disabled={deliveryDone || !pickupDone || deliveryStatus !== 'ARRIVED_AT_DESTINATION' || busyId === order.id}
-                    onClick={() => handleVerifyDropoff(order.id)}
+                    onClick={() => handleVerifyDropoff(order)}
                     className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
                       deliveryDone
                         ? 'bg-emerald-200/70 text-emerald-950 cursor-default'
