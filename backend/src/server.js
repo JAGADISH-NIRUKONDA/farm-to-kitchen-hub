@@ -11,6 +11,7 @@ const sendApiError = require('./middleware/apiErrorResponse');
 const authRoutes = require('./routes/authRoutes');
 const produceRoutes = require('./routes/produceRoutes');
 const orderRoutes = require('./routes/orderRoutes');
+const recurringOrderRoutes = require('./routes/recurringOrderRoutes');
 const deliveryRoutes = require('./routes/deliveryRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const driverRoutes = require('./routes/driverRoutes');
@@ -40,6 +41,7 @@ app.get('/api/health', async (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/produce', produceRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/recurring-orders', recurringOrderRoutes);
 app.use('/api/deliveries', deliveryRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/drivers', driverRoutes);
