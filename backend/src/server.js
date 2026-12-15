@@ -12,8 +12,13 @@ const authRoutes = require('./routes/authRoutes');
 const produceRoutes = require('./routes/produceRoutes');
 const orderRoutes = require('./routes/orderRoutes');
 const recurringOrderRoutes = require('./routes/recurringOrderRoutes');
+const savedProductRoutes = require('./routes/savedProductRoutes');
+const recentlyViewedRoutes = require('./routes/recentlyViewedRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const addressRoutes = require('./routes/addressRoutes');
 const deliveryRoutes = require('./routes/deliveryRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const driverProfileRoutes = require('./routes/driverProfileRoutes');
 const driverRoutes = require('./routes/driverRoutes');
 
 const app = express();
@@ -42,8 +47,13 @@ app.use('/api/auth', authRoutes);
 app.use('/api/produce', produceRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/recurring-orders', recurringOrderRoutes);
+app.use('/api/saved-products', savedProductRoutes);
+app.use('/api/recently-viewed', recentlyViewedRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/addresses', addressRoutes);
 app.use('/api/deliveries', deliveryRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/drivers', driverProfileRoutes);
 app.use('/api/drivers', driverRoutes);
 
 app.use(notFoundHandler);

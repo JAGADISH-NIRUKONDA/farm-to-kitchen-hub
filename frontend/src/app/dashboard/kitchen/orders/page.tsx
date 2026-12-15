@@ -10,6 +10,7 @@ import {
   AlertCircle,
   Loader2,
   ClipboardList,
+  RotateCcw,
 } from 'lucide-react';
 import { AuthGuard } from '@/components/auth/AuthGuard';
 import { apiFetch, ApiError } from '@/lib/api';
@@ -38,7 +39,29 @@ export default function KitchenOrderHistoryPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [reorderingId, setReorderingId] = useState<number | null>(null);
+  const [reorderMsg, setReorderMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleReorder = async (orderId: number) => {
+    setReorderingId(orderId);
+    setReorderMsg(null);
+    setError(null);
+    try {
+      const res = await apiFetch<{ message: string; skipped_items?: { name: string }[] }>(
+        `/orders/${orderId}/reorder`,
+        { method: 'POST' }
+      );
+      const skipped = res.skipped_items?.length
+        ? ` (Skipped unavailable: ${res.skipped_items.map((s) => s.name).join(', ')})`
+        : '';
+      setReorderMsg(`${res.message}${skipped}`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to reorder.');
+    } finally {
+      setReorderingId(null);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -154,6 +177,15 @@ export default function KitchenOrderHistoryPage() {
             </div>
           </div>
 
+          {reorderMsg && (
+            <div role="status" className="rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-3 text-xs font-semibold text-emerald-900 flex items-center justify-between">
+              <span>{reorderMsg}</span>
+              <Link href="/dashboard/kitchen/cart" className="underline font-bold">
+                Go to Cart
+              </Link>
+            </div>
+          )}
+
           {loading ? (
             <div className="bg-white rounded-2xl border border-emerald-100 p-12 flex justify-center">
               <Loader2 className="h-7 w-7 text-emerald-700 animate-spin" />
@@ -191,6 +223,15 @@ export default function KitchenOrderHistoryPage() {
                     <span className="font-bold text-emerald-900 text-base">
                       {formatINR(order.total_inr)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => handleReorder(order.id)}
+                      disabled={reorderingId === order.id}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      {reorderingId === order.id ? 'Adding...' : 'Reorder'}
+                    </button>
                     <Link
                       href={`/dashboard/kitchen/orders/${order.id}`}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-900 hover:bg-emerald-100"

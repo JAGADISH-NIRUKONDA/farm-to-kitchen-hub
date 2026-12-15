@@ -601,6 +601,74 @@ async function getOrderInvoice(req, res, next) {
   }
 }
 
+async function reorderPreviousOrder(req, res, next) {
+  try {
+    const kitchenId = req.user.user_id || req.user.id;
+    const orderId = Number(req.params.id);
+
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+
+    const orderRes = await db.query(
+      `SELECT id FROM orders WHERE id = $1 AND kitchen_id = $2`,
+      [orderId, kitchenId]
+    );
+    if (orderRes.rows.length === 0) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const itemsRes = await db.query(
+      `SELECT oi.produce_id, oi.quantity_kg, oi.crop_name_en,
+              p.available_kg, p.status
+       FROM order_items oi
+       LEFT JOIN produce_listings p ON p.id = oi.produce_id
+       WHERE oi.order_id = $1`,
+      [orderId]
+    );
+
+    if (itemsRes.rows.length === 0) {
+      return res.status(400).json({ error: 'Order has no items to reorder.' });
+    }
+
+    let addedCount = 0;
+    const skippedItems = [];
+
+    for (const item of itemsRes.rows) {
+      const available = Number(item.available_kg || 0);
+      if (item.status !== 'active' || available <= 0) {
+        skippedItems.push({ name: item.crop_name_en, reason: 'Unavailable' });
+        continue;
+      }
+
+      const qtyToAdd = Math.min(Number(item.quantity_kg), available);
+      await db.query(
+        `INSERT INTO cart_items (kitchen_id, produce_id, quantity_kg, updated_at)
+         VALUES ($1, $2, $3, NOW())
+         ON CONFLICT (kitchen_id, produce_id)
+         DO UPDATE SET quantity_kg = LEAST(cart_items.quantity_kg + $3, $4), updated_at = NOW()`,
+        [kitchenId, item.produce_id, qtyToAdd, available]
+      );
+      addedCount += 1;
+    }
+
+    if (addedCount === 0) {
+      return res.status(400).json({
+        error: 'None of the items in this order are currently available.',
+        skipped_items: skippedItems,
+      });
+    }
+
+    return res.json({
+      message: `Added ${addedCount} item(s) to your cart.`,
+      added_count: addedCount,
+      skipped_items: skippedItems,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   hydrateOrders,
   createOrder,
@@ -608,6 +676,7 @@ module.exports = {
   getKitchenOrderHistory,
   getKitchenOrderDetails,
   getOrderInvoice,
+  reorderPreviousOrder,
   updateOrderStatus,
   markFarmerReady,
 };

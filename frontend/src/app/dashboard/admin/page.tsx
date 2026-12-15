@@ -19,6 +19,7 @@ import {
   ChevronRight,
   CheckCircle2,
   Copy,
+  Download,
   IndianRupee,
   Leaf,
   Percent,
@@ -68,7 +69,9 @@ interface DirectoryResponse {
   pagination: { page: number; limit: number; total: number };
 }
 
-const DIRECTORY_PAGE_SIZE = 10;
+const DIRECTORY_PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
+type DirectoryPageSize = (typeof DIRECTORY_PAGE_SIZE_OPTIONS)[number];
+const DIRECTORY_PAGE_SIZE: DirectoryPageSize = 10;
 const DIRECTORY_ROLES: DirectoryRoleFilter[] = ['All', 'kitchen', 'farmer', 'driver', 'admin'];
 
 function formatRegistrationDate(value: string) {
@@ -84,19 +87,25 @@ function AdminCommandCenterContent() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
+  const [commandCenterRefreshing, setCommandCenterRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([]);
-  const [directoryPagination, setDirectoryPagination] = useState({ page: 1, limit: DIRECTORY_PAGE_SIZE, total: 0 });
+  const [directoryPagination, setDirectoryPagination] = useState<DirectoryResponse['pagination']>({
+    page: 1,
+    limit: DIRECTORY_PAGE_SIZE,
+    total: 0,
+  });
   const [directorySearch, setDirectorySearch] = useState('');
   const [directoryRole, setDirectoryRole] = useState<DirectoryRoleFilter>('All');
   const [directoryStatus, setDirectoryStatus] = useState<DirectoryStatusFilter>('All');
   const [directoryPage, setDirectoryPage] = useState(1);
+  const [directoryPageSize, setDirectoryPageSize] = useState<DirectoryPageSize>(DIRECTORY_PAGE_SIZE);
   const [directoryReload, setDirectoryReload] = useState(0);
   const [directoryLoading, setDirectoryLoading] = useState(true);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
 
   const loadCommandCenter = useCallback(async () => {
-    if (!user || user.role !== 'admin') return;
+    if (!user || user.role !== 'admin') return false;
     try {
       const [anaRes, ordRes] = await Promise.all([
         apiFetch<AdminAnalytics>('/admin/analytics'),
@@ -104,8 +113,10 @@ function AdminCommandCenterContent() {
       ]);
       setAnalytics(anaRes);
       setOrders(ordRes.orders || []);
+      return true;
     } catch (err) {
       console.error('Admin load error:', err);
+      return false;
     }
   }, [user]);
 
@@ -120,7 +131,7 @@ function AdminCommandCenterContent() {
     setDirectoryLoading(true);
     setDirectoryError(null);
     const timeout = setTimeout(async () => {
-      const params = new URLSearchParams({ page: String(directoryPage), limit: String(DIRECTORY_PAGE_SIZE) });
+      const params = new URLSearchParams({ page: String(directoryPage), limit: String(directoryPageSize) });
       const search = directorySearch.trim();
       if (search) params.set('search', search);
       if (directoryRole !== 'All') params.set('role', directoryRole);
@@ -145,11 +156,21 @@ function AdminCommandCenterContent() {
       isCurrentRequest = false;
       clearTimeout(timeout);
     };
-  }, [user, directoryPage, directoryReload, directoryRole, directorySearch, directoryStatus]);
+  }, [user, directoryPage, directoryPageSize, directoryReload, directoryRole, directorySearch, directoryStatus]);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2600);
+  };
+
+  const handleRefreshCommandCenter = async () => {
+    setCommandCenterRefreshing(true);
+    try {
+      const refreshed = await loadCommandCenter();
+      if (!refreshed) showToast('Could not refresh admin dashboard');
+    } finally {
+      setCommandCenterRefreshing(false);
+    }
   };
 
   const handleCopyText = async (value: string, label: string) => {
@@ -158,6 +179,37 @@ function AdminCommandCenterContent() {
       showToast('Copied!');
     } catch {
       showToast(`Could not copy ${label}`);
+    }
+  };
+
+  const handleExportDirectoryCsv = () => {
+    try {
+      const escapeCsvValue = (value: string | number | null) =>
+        `"${String(value ?? '').replace(/"/g, '""')}"`;
+      const rows = [
+        ['User ID', 'Full Name', 'Email', 'Role', 'Account Status', 'Registration Date'],
+        ...directoryUsers.map((directoryUser) => [
+          directoryUser.user_id,
+          directoryUser.full_name,
+          directoryUser.email,
+          directoryUser.role,
+          directoryUser.account_status,
+          directoryUser.created_at,
+        ]),
+      ];
+      const csv = rows.map((row) => row.map(escapeCsvValue).join(',')).join('\r\n');
+      const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'admin-users.csv';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+      showToast(`Exported ${directoryUsers.length} loaded users`);
+    } catch {
+      showToast('Could not export users to CSV');
     }
   };
 
@@ -431,7 +483,7 @@ function AdminCommandCenterContent() {
             <p className="text-xs text-emerald-900/65">Search and review registered platform accounts</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 w-full md:w-auto">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2 w-full md:w-auto">
             <div className="relative sm:col-span-1">
               <Search className="w-4 h-4 text-emerald-900/45 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -474,6 +526,21 @@ function AdminCommandCenterContent() {
               <option value="verified">Verified</option>
               <option value="unverified">Unverified</option>
             </select>
+            <select
+              aria-label="Users per page"
+              value={directoryPageSize}
+              onChange={(event) => {
+                setDirectoryPageSize(Number(event.target.value) as DirectoryPageSize);
+                setDirectoryPage(1);
+              }}
+              className="px-3 py-2.5 rounded-xl bg-white/90 border border-emerald-900/15 text-xs font-semibold text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
+            >
+              {DIRECTORY_PAGE_SIZE_OPTIONS.map((pageSize) => (
+                <option key={pageSize} value={pageSize}>
+                  {pageSize} users per page
+                </option>
+              ))}
+            </select>
             {(directorySearch.trim() !== '' || directoryRole !== 'All' || directoryStatus !== 'All') && (
               <button
                 type="button"
@@ -488,6 +555,16 @@ function AdminCommandCenterContent() {
                 Clear Filters
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleExportDirectoryCsv}
+              disabled={directoryLoading || directoryUsers.length === 0}
+              title="Export currently loaded users"
+              className="px-3 py-2.5 rounded-xl bg-white/90 border border-emerald-900/15 text-xs font-semibold text-forest-900 hover:bg-emerald-50 disabled:opacity-50 whitespace-nowrap flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Export CSV
+            </button>
           </div>
         </div>
 
@@ -574,21 +651,65 @@ function AdminCommandCenterContent() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <span className="inline-flex px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-semibold capitalize">
-                            {directoryUser.role}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-semibold capitalize">
+                              {directoryUser.role}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCopyText(directoryUser.role, 'User Role');
+                              }}
+                              aria-label={`Copy role ${directoryUser.role} for user ${directoryUser.user_id}`}
+                              title={`Copy role ${directoryUser.role} (ID ${directoryUser.user_id})`}
+                              className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <span className={`inline-flex px-2.5 py-1 rounded-full font-bold ${
-                            directoryUser.account_status === 'Verified'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            {directoryUser.account_status}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className={`inline-flex px-2.5 py-1 rounded-full font-bold ${
+                              directoryUser.account_status === 'Verified'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {directoryUser.account_status}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCopyText(directoryUser.account_status, 'Account Status');
+                              }}
+                              aria-label={`Copy account status ${directoryUser.account_status} for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                              title={`Copy account status for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                              className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-emerald-900/70">
-                          {formatRegistrationDate(directoryUser.created_at)}
+                          <div className="flex items-center gap-1.5">
+                            <span>{formatRegistrationDate(directoryUser.created_at)}</span>
+                            {directoryUser.created_at && (
+                              <button
+                                type="button"
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void handleCopyText(directoryUser.created_at, 'Registration Date');
+                                }}
+                                aria-label={`Copy registration date for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                                title={`Copy registration date for ${directoryUser.full_name} (ID ${directoryUser.user_id})`}
+                                className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                              >
+                                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -599,8 +720,8 @@ function AdminCommandCenterContent() {
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <p className="text-xs text-emerald-900/65" aria-live="polite">
-                Showing {directoryPagination.total === 0 ? 0 : (directoryPagination.page - 1) * directoryPagination.limit + 1}
-                {'–'}{Math.min(directoryPagination.page * directoryPagination.limit, directoryPagination.total)}
+                Showing {directoryPagination.total === 0 ? 0 : (directoryPage - 1) * directoryPageSize + 1}
+                {'–'}{Math.min(directoryPage * directoryPageSize, directoryPagination.total)}
                 {' of '}{directoryPagination.total} users
               </p>
               <div className="flex items-center gap-2">
@@ -614,11 +735,11 @@ function AdminCommandCenterContent() {
                   <ChevronLeft className="w-4 h-4" />
                 </button>
                 <span className="text-xs font-semibold text-emerald-900/70">
-                  Page {directoryPagination.page} of {Math.max(1, Math.ceil(directoryPagination.total / directoryPagination.limit))}
+                  Page {directoryPage} of {Math.max(1, Math.ceil(directoryPagination.total / directoryPageSize))}
                 </span>
                 <button
                   type="button"
-                  disabled={directoryLoading || directoryPage * directoryPagination.limit >= directoryPagination.total}
+                  disabled={directoryLoading || directoryPage * directoryPageSize >= directoryPagination.total}
                   onClick={() => setDirectoryPage((page) => page + 1)}
                   className="px-3 py-2 rounded-xl border border-emerald-900/15 bg-white text-forest-900 disabled:opacity-40"
                   aria-label="Next users page"
@@ -653,10 +774,12 @@ function AdminCommandCenterContent() {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {STATUS_FILTERS.map((st) => {
               const active = statusFilter === st;
+              const count = st === 'All' ? orders.length : orders.filter((order) => order.status === st).length;
               return (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
+                  aria-label={`${st}: ${count} ${count === 1 ? 'order' : 'orders'}`}
                   aria-pressed={active}
                   className={`relative px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${
                     active ? 'text-white' : 'text-forest-900 bg-white/70 border border-emerald-900/10'
@@ -669,6 +792,13 @@ function AdminCommandCenterContent() {
                     />
                   )}
                   <span className="relative z-10">{st}</span>
+                  <span
+                    className={`relative z-10 ml-1 rounded-full px-1.5 py-0.5 text-[10px] ${
+                      active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-900'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </button>
               );
             })}
@@ -682,6 +812,15 @@ function AdminCommandCenterContent() {
                 Clear Filters
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => void handleRefreshCommandCenter()}
+              disabled={commandCenterRefreshing}
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap text-forest-900 bg-white/70 border border-emerald-900/10 hover:bg-emerald-50 disabled:opacity-50 flex items-center gap-1.5"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${commandCenterRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {commandCenterRefreshing ? 'Refreshing' : 'Refresh'}
+            </button>
           </div>
         </div>
 
@@ -743,9 +882,23 @@ function AdminCommandCenterContent() {
                       <span className="text-[11px] text-emerald-900/60">{order.kitchen_area}</span>
                     </td>
                     <td className="py-3.5 px-3 align-top">
-                      <span className="font-bold text-forest-900 tabular-nums block">
-                        {order.total_weight_kg} kg • {formatINR(order.total_inr)}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-forest-900 tabular-nums">
+                          {order.total_weight_kg} kg • {formatINR(order.total_inr)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleCopyText(String(order.total_inr), 'Order Amount');
+                          }}
+                          aria-label={`Copy order amount ${order.total_inr} for ${order.order_code}`}
+                          title="Copy Order Amount"
+                          className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                       <span className="text-[11px] text-emerald-900/60">
                         {order.delivery?.route_name || 'Local Farm Route'}
                       </span>
@@ -774,9 +927,50 @@ function AdminCommandCenterContent() {
                             }`}
                           />
                           <span className="font-semibold text-forest-900">
-                            {p.farmer_name} ({formatINR(p.net_payout_inr)})
+                            {p.farmer_name}
                           </span>
+                          {p.farmer_name && (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCopyText(p.farmer_name!, 'Farmer Name');
+                              }}
+                              aria-label={`Copy farmer name ${p.farmer_name} in order ${order.order_code}`}
+                              title={`Copy farmer name ${p.farmer_name} (${order.order_code})`}
+                              className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                          <span className="font-semibold text-forest-900">
+                            ({formatINR(p.net_payout_inr)})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleCopyText(String(p.net_payout_inr), 'Farmer Payout Amount');
+                            }}
+                            aria-label={`Copy payout amount for ${p.farmer_name || 'farmer'} in order ${order.order_code}`}
+                            title={`Copy payout amount for ${p.farmer_name || 'farmer'} (${order.order_code})`}
+                            className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
                           <span className="text-[10px] text-emerald-900/55">{p.status}</span>
+                          <button
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void handleCopyText(p.status, 'Payout Status');
+                            }}
+                            aria-label={`Copy payout status for ${p.farmer_name || 'farmer'} in order ${order.order_code}`}
+                            title={`Copy payout status for ${p.farmer_name || 'farmer'} (${order.order_code})`}
+                            className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                          >
+                            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
                         </div>
                       ))}
                     </td>
