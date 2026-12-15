@@ -16,6 +16,7 @@ import {
 import {
   ArrowRight,
   CheckCircle2,
+  Copy,
   IndianRupee,
   Leaf,
   Percent,
@@ -52,6 +53,7 @@ function AdminCommandCenterContent() {
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<{ orderCode: string; status: 'success' | 'error' } | null>(null);
 
   const loadCommandCenter = useCallback(async () => {
     if (!user || user.role !== 'admin') return;
@@ -74,6 +76,19 @@ function AdminCommandCenterContent() {
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2600);
+  };
+
+  const handleCopyOrderCode = async (orderCode: string) => {
+    try {
+      await navigator.clipboard.writeText(orderCode);
+      setCopyFeedback({ orderCode, status: 'success' });
+    } catch {
+      setCopyFeedback({ orderCode, status: 'error' });
+    }
+
+    setTimeout(() => {
+      setCopyFeedback((current) => (current?.orderCode === orderCode ? null : current));
+    }, 1800);
   };
 
   const handleAdvanceStatus = async (orderId: number, nextStatus: OrderStatus) => {
@@ -382,9 +397,33 @@ function AdminCommandCenterContent() {
                 return (
                   <tr key={order.id} className="hover:bg-emerald-50/35 transition-colors">
                     <td className="py-3.5 px-3 align-top">
-                      <span className="font-extrabold text-forest-900 tabular-nums block">
-                        {order.order_code}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-extrabold text-forest-900 tabular-nums">
+                          {order.order_code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleCopyOrderCode(order.order_code);
+                          }}
+                          aria-label={`Copy order ID ${order.order_code}`}
+                          title="Copy order ID"
+                          className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                        {copyFeedback?.orderCode === order.order_code && (
+                          <span
+                            role="status"
+                            className={`text-[10px] font-semibold whitespace-nowrap ${
+                              copyFeedback.status === 'success' ? 'text-emerald-700' : 'text-rose-700'
+                            }`}
+                          >
+                            {copyFeedback.status === 'success' ? 'Copied!' : 'Copy failed'}
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[11px] text-emerald-900/60">{order.delivery_slot}</span>
                     </td>
                     <td className="py-3.5 px-3 align-top">
