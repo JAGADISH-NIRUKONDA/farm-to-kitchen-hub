@@ -642,10 +642,12 @@ function AdminCommandCenterContent() {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             {STATUS_FILTERS.map((st) => {
               const active = statusFilter === st;
+              const count = st === 'All' ? orders.length : orders.filter((order) => order.status === st).length;
               return (
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st)}
+                  aria-label={`${st}: ${count} ${count === 1 ? 'order' : 'orders'}`}
                   className={`relative px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${
                     active ? 'text-white' : 'text-forest-900 bg-white/70 border border-emerald-900/10'
                   }`}
@@ -657,6 +659,13 @@ function AdminCommandCenterContent() {
                     />
                   )}
                   <span className="relative z-10">{st}</span>
+                  <span
+                    className={`relative z-10 ml-1 rounded-full px-1.5 py-0.5 text-[10px] ${
+                      active ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-900'
+                    }`}
+                  >
+                    {count}
+                  </span>
                 </button>
               );
             })}
