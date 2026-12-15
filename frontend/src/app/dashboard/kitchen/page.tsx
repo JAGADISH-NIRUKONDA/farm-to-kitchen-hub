@@ -13,6 +13,7 @@ import {
   Sparkles,
   Star,
   Truck,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { apiFetch } from '@/lib/api';
@@ -62,6 +63,7 @@ function KitchenDashboardContent() {
   const [produce, setProduce] = useState<ProduceListing[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState<'All Orders' | OrderStatus>('All Orders');
+  const [orderSortDirection, setOrderSortDirection] = useState<'newest' | 'oldest'>('newest');
   const [category, setCategory] = useState<ProduceCategory>('All');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -111,6 +113,22 @@ function KitchenDashboardContent() {
     if (orderStatusFilter === 'All Orders') return orders;
     return orders.filter((order) => order.status === orderStatusFilter);
   }, [orders, orderStatusFilter]);
+
+  const sortedOrders = useMemo(() => {
+    return [...filteredOrders].sort((a, b) => {
+      const aCreatedAt = typeof a.created_at === 'string' ? Date.parse(a.created_at) : Number.NaN;
+      const bCreatedAt = typeof b.created_at === 'string' ? Date.parse(b.created_at) : Number.NaN;
+      const aHasDate = Number.isFinite(aCreatedAt);
+      const bHasDate = Number.isFinite(bCreatedAt);
+
+      if (!aHasDate && !bHasDate) return 0;
+      if (!aHasDate) return 1;
+      if (!bHasDate) return -1;
+      return orderSortDirection === 'newest'
+        ? bCreatedAt - aCreatedAt
+        : aCreatedAt - bCreatedAt;
+    });
+  }, [filteredOrders, orderSortDirection]);
 
   const addToCart = (item: ProduceListing, addKg: number) => {
     setCheckoutError(null);
@@ -261,8 +279,18 @@ function KitchenDashboardContent() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search crop, village (Namburu, Tenali)..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white/90 border border-emerald-900/15 text-xs font-medium text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
+              className="w-full pl-10 pr-10 py-2.5 rounded-full bg-white/90 border border-emerald-900/15 text-xs font-medium text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-full text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-50"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -430,20 +458,32 @@ function KitchenDashboardContent() {
               );
             })}
           </div>
-          <p className="shrink-0 text-xs text-emerald-900/65" aria-live="polite">
-            Showing {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'}
-          </p>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+            <label className="sr-only" htmlFor="kitchen-order-sort">Sort orders by creation date</label>
+            <select
+              id="kitchen-order-sort"
+              value={orderSortDirection}
+              onChange={(event) => setOrderSortDirection(event.target.value as 'newest' | 'oldest')}
+              className="w-full sm:w-auto px-3.5 py-2 rounded-full bg-white/90 border border-emerald-900/15 text-xs font-bold text-forest-900 focus:outline-none focus:ring-2 focus:ring-forest-900/20"
+            >
+              <option value="newest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+            </select>
+            <p className="text-xs text-emerald-900/65" aria-live="polite">
+              Showing {filteredOrders.length} {filteredOrders.length === 1 ? 'order' : 'orders'}
+            </p>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {filteredOrders.length === 0 ? (
+          {sortedOrders.length === 0 ? (
             <div className="lg:col-span-2 glass-card rounded-3xl p-8 text-center space-y-2">
               <p className="font-bold text-forest-900">No orders match this status</p>
               <p className="text-xs text-emerald-900/65">
                 Choose another status or select All Orders to see your orders.
               </p>
             </div>
-          ) : filteredOrders.map((order) => (
+          ) : sortedOrders.map((order) => (
             <motion.div
               key={order.id}
               initial={{ opacity: 0, y: 12 }}
