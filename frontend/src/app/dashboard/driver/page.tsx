@@ -38,7 +38,7 @@ interface PickupTimeline {
 
 interface DeliveryTimeline {
   delivery: { status: DeliveryStatus | null; delivery_status_updated_at: string | null };
-  history: Array<{ previous_status: DeliveryStatus | null; new_status: DeliveryStatus; notes: string | null; created_at: string }>;
+  history: Array<{ previous_status: DeliveryStatus | null; new_status: DeliveryStatus; updated_by: number; notes: string | null; created_at: string }>;
 }
 
 interface DriverAvailability {
@@ -278,17 +278,17 @@ function DriverDashboardContent() {
         }),
       });
       setDeliveries((prev) => prev.map((d) => (d.id === orderId ? res.order : d)));
-      const deliveryId = res.order.delivery?.delivery_id;
-      if (deliveryId) {
+      const updatedDeliveryId = res.order.delivery?.delivery_id;
+      if (updatedDeliveryId) {
         try {
-          const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${deliveryId}/pickup`);
-          setPickupTimelines((prev) => ({ ...prev, [deliveryId]: pickup.data }));
+          const pickup = await apiFetch<{ data: PickupTimeline }>(`/deliveries/${updatedDeliveryId}/pickup`);
+          setPickupTimelines((prev) => ({ ...prev, [updatedDeliveryId]: pickup.data }));
         } catch {
           // The weigh-in succeeded; keep the timeline snapshot and avoid showing a false failure.
         }
         try {
-          const delivery = await apiFetch<{ data: DeliveryTimeline }>(`/deliveries/${deliveryId}/status`);
-          setDeliveryTimelines((prev) => ({ ...prev, [deliveryId]: delivery.data }));
+          const delivery = await apiFetch<{ data: DeliveryTimeline }>(`/deliveries/${updatedDeliveryId}/status`);
+          setDeliveryTimelines((prev) => ({ ...prev, [updatedDeliveryId]: delivery.data }));
         } catch {
           // Keep the pickup response successful if only the timeline refresh fails.
         }
@@ -859,7 +859,7 @@ function DriverDashboardContent() {
                   <motion.button
                     whileTap={{ scale: 0.97 }}
                     disabled={deliveryDone || !pickupDone || deliveryStatus !== 'ARRIVED_AT_DESTINATION' || busyId === order.id}
-                    onClick={() => handleVerifyDropoff(order.id)}
+                    onClick={() => handleVerifyDropoff(order)}
                     className={`w-full py-2.5 px-4 rounded-xl text-xs font-extrabold flex items-center justify-center gap-2 transition-colors ${
                       deliveryDone
                         ? 'bg-emerald-200/70 text-emerald-950 cursor-default'
