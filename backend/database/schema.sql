@@ -3,6 +3,7 @@
 -- Supports INR currency, kg weights, bilingual English/Telugu names,
 -- username/password authentication, multi-farmer split UPI payouts, and cold-chain tracking.
 
+DROP TABLE IF EXISTS cart_items CASCADE;
 DROP TABLE IF EXISTS payouts CASCADE;
 DROP TABLE IF EXISTS deliveries CASCADE;
 DROP TABLE IF EXISTS order_items CASCADE;
@@ -203,6 +204,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
     ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
     WHERE role = 'driver';
 
+CREATE TABLE cart_items (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    quantity_kg NUMERIC(10,2) NOT NULL CHECK (quantity_kg > 0),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kitchen_id, produce_id)
+);
 CREATE TABLE recurring_orders (
     id SERIAL PRIMARY KEY,
     kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
