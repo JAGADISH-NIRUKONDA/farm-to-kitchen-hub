@@ -26,6 +26,9 @@ CREATE TABLE users (
     upi_id VARCHAR(120),
     gstin VARCHAR(25),
     address TEXT,
+    city VARCHAR(100),
+    district VARCHAR(100),
+    state VARCHAR(100),
     distance_km NUMERIC(5,1) NOT NULL DEFAULT 12.0,
     rating NUMERIC(3,2) NOT NULL DEFAULT 4.85,
     verified BOOLEAN NOT NULL DEFAULT TRUE,
@@ -184,3 +187,76 @@ CREATE INDEX IF NOT EXISTS idx_driver_profiles_availability
     ON driver_profiles (availability_status, driver_id);
 CREATE INDEX IF NOT EXISTS idx_driver_profiles_verification
     ON driver_profiles (verification_status, driver_id);
+
+-- Case-insensitive email and driver phone uniqueness for driver registration.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
+    ON users (LOWER(email))
+    WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
+    ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
+    WHERE role = 'driver';
+
+-- Registration uniqueness guarantees used by POST /api/drivers/register.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
+    ON users (LOWER(email))
+    WHERE email IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
+    ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
+    WHERE role = 'driver';
+
+CREATE TABLE recurring_orders (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    quantity_kg NUMERIC(10,2) NOT NULL CHECK (quantity_kg > 0),
+    frequency VARCHAR(20) NOT NULL CHECK (frequency IN ('daily', 'weekly', 'biweekly', 'monthly')),
+    start_date DATE NOT NULL,
+    end_date DATE,
+    next_run_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'cancelled')),
+    last_run_at TIMESTAMPTZ,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE saved_products (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kitchen_id, produce_id)
+);
+
+CREATE TABLE recently_viewed_products (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kitchen_id, produce_id)
+);
+
+CREATE TABLE notifications (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+    title VARCHAR(160) NOT NULL,
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE delivery_addresses (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    label VARCHAR(60) NOT NULL DEFAULT 'Kitchen',
+    contact_name VARCHAR(120) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    address TEXT NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    district VARCHAR(100) NOT NULL,
+    state VARCHAR(100) NOT NULL,
+    postal_code VARCHAR(15) NOT NULL,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
