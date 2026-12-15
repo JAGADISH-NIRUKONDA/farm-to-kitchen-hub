@@ -10,6 +10,7 @@ router.get('/:id', authenticateJWT, requireRole('kitchen'), orderController.getK
 router.get('/:id/invoice', authenticateJWT, requireRole('kitchen'), orderController.getOrderInvoice);
 router.post('/:id/reorder', authenticateJWT, requireRole('kitchen'), orderController.reorderPreviousOrder);
 router.post('/', authenticateJWT, requireRole('kitchen', 'admin'), orderController.createOrder);
+router.post('/from-cart', authenticateJWT, requireRole('kitchen'), orderController.createOrderFromCart);
 router.patch('/:id/status', authenticateJWT, requireRole('admin', 'driver'), requireVerifiedDriver, orderController.updateOrderStatus);
 router.patch('/:id/farmer-ready', authenticateJWT, requireRole('farmer', 'admin'), orderController.markFarmerReady);
 
