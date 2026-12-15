@@ -57,6 +57,11 @@ async function addToCart(req, res, next) {
       return res.status(404).json({ error: 'Produce listing is not available.' });
     }
 
+    const minOrderKg = Number(produce.min_order_kg || 1);
+    if (quantityKg < minOrderKg) {
+      return res.status(400).json({ error: `Minimum order quantity is ${minOrderKg} kg.` });
+    }
+
     if (quantityKg > Number(produce.available_kg)) {
       return res.status(400).json({
         error: `Requested quantity exceeds available stock (${produce.available_kg}).`,
@@ -98,6 +103,11 @@ async function updateCartItem(req, res, next) {
     const produce = produceRes.rows[0];
     if (!produce || produce.status !== 'active') {
       return res.status(404).json({ error: 'Produce listing is not available.' });
+    }
+
+    const minOrderKg = Number(produce.min_order_kg || 1);
+    if (quantityKg < minOrderKg) {
+      return res.status(400).json({ error: `Minimum order quantity is ${minOrderKg} kg.` });
     }
 
     if (quantityKg > Number(produce.available_kg)) {
