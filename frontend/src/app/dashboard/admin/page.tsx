@@ -84,6 +84,7 @@ function AdminCommandCenterContent() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [statusFilter, setStatusFilter] = useState<'All' | OrderStatus>('All');
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
+  const [commandCenterRefreshing, setCommandCenterRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([]);
   const [directoryPagination, setDirectoryPagination] = useState({ page: 1, limit: DIRECTORY_PAGE_SIZE, total: 0 });
@@ -96,7 +97,7 @@ function AdminCommandCenterContent() {
   const [directoryError, setDirectoryError] = useState<string | null>(null);
 
   const loadCommandCenter = useCallback(async () => {
-    if (!user || user.role !== 'admin') return;
+    if (!user || user.role !== 'admin') return false;
     try {
       const [anaRes, ordRes] = await Promise.all([
         apiFetch<AdminAnalytics>('/admin/analytics'),
@@ -104,8 +105,10 @@ function AdminCommandCenterContent() {
       ]);
       setAnalytics(anaRes);
       setOrders(ordRes.orders || []);
+      return true;
     } catch (err) {
       console.error('Admin load error:', err);
+      return false;
     }
   }, [user]);
 
@@ -150,6 +153,16 @@ function AdminCommandCenterContent() {
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2600);
+  };
+
+  const handleRefreshCommandCenter = async () => {
+    setCommandCenterRefreshing(true);
+    try {
+      const refreshed = await loadCommandCenter();
+      if (!refreshed) showToast('Could not refresh admin dashboard');
+    } finally {
+      setCommandCenterRefreshing(false);
+    }
   };
 
   const handleCopyText = async (value: string, label: string) => {
@@ -690,6 +703,15 @@ function AdminCommandCenterContent() {
                 Clear Filters
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => void handleRefreshCommandCenter()}
+              disabled={commandCenterRefreshing}
+              className="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap text-forest-900 bg-white/70 border border-emerald-900/10 hover:bg-emerald-50 disabled:opacity-50 flex items-center gap-1.5"
+            >
+              <RotateCcw className={`w-3.5 h-3.5 ${commandCenterRefreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {commandCenterRefreshing ? 'Refreshing' : 'Refresh'}
+            </button>
           </div>
         </div>
 
