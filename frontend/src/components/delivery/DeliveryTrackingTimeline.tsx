@@ -88,6 +88,15 @@ function eventLabel(eventName: TrackingEventName, lang: Lang) {
   }
 }
 
+function deliveryStatusLabel(status: DeliveryProgressStatus, lang: Lang) {
+  switch (status) {
+    case 'PICKED_UP': return eventLabel('PRODUCE_PICKED_UP', lang);
+    case 'IN_TRANSIT': return eventLabel('IN_TRANSIT', lang);
+    case 'ARRIVED_AT_DESTINATION': return eventLabel('ARRIVED_AT_DESTINATION', lang);
+    case 'DELIVERED': return eventLabel('DELIVERED', lang);
+  }
+}
+
 export function DeliveryTrackingTimeline({
   deliveryId,
   lang,
@@ -224,7 +233,7 @@ export function DeliveryTrackingTimeline({
           disabled={advancing}
           className="mt-3 rounded-xl bg-forest-900 px-3.5 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {advancing ? copy.updating : `${copy.advance}: ${eventLabel(nextStatus, lang)}`}
+          {advancing ? copy.updating : `${copy.advance}: ${deliveryStatusLabel(nextStatus, lang)}`}
         </button>
       )}
 
