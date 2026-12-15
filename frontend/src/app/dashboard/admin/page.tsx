@@ -646,7 +646,18 @@ function AdminCommandCenterContent() {
               </tr>
             </thead>
             <tbody className="divide-y divide-emerald-900/10">
-              {filteredOrders.map((order) => {
+              {filteredOrders.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center">
+                    <p className="font-bold text-forest-900">No orders found</p>
+                    <p className="mt-1 text-emerald-900/60">
+                      {orders.length === 0
+                        ? 'There are no orders to display yet.'
+                        : `No orders match the selected status filter: ${statusFilter}.`}
+                    </p>
+                  </td>
+                </tr>
+              ) : filteredOrders.map((order) => {
                 const nextStage = NEXT_STAGE[order.status];
                 const allSettled =
                   order.payouts.length > 0 && order.payouts.every((p) => p.status === 'Settled');
