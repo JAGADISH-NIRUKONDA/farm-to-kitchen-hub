@@ -227,3 +227,11 @@ CREATE TABLE saved_products (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (kitchen_id, produce_id)
 );
+
+CREATE TABLE recently_viewed_products (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kitchen_id, produce_id)
+);
