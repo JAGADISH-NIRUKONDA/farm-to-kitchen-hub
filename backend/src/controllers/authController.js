@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const { signToken, setAuthCookie, clearAuthCookie } = require('../middleware/auth');
+const validateEmailFormat = require('../utils/validateEmailFormat');
 
 const REGISTER_ROLES = ['kitchen', 'farmer', 'driver'];
 
@@ -204,13 +205,13 @@ async function registerKitchen(req, res, next) {
       });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    const emailValidation = validateEmailFormat(email);
+    if (!emailValidation.valid) {
       return res.status(400).json({
         error: 'Please enter a valid email address.',
       });
     }
+    const cleanEmail = emailValidation.email.toLowerCase();
 
     const cleanPhone = String(phone).trim();
     const digitsOnly = cleanPhone.replace(/[\s\-+()]/g, '');
@@ -311,11 +312,11 @@ async function loginKitchen(req, res, next) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    const emailValidation = validateEmailFormat(email);
+    if (!emailValidation.valid) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
+    const cleanEmail = emailValidation.email.toLowerCase();
 
     const result = await db.query(
       'SELECT * FROM users WHERE LOWER(email) = LOWER($1)',
@@ -344,6 +345,127 @@ async function loginKitchen(req, res, next) {
       message: 'Kitchen login successful.',
       token,
       user: sanitizeUser(user),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getKitchenAnalytics(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+    const { range = '30d', startDate, endDate } = req.query;
+
+    let start;
+    let end = new Date();
+    end.setHours(23, 59, 59, 999);
+
+    if (range === 'custom' && startDate && endDate) {
+      start = new Date(startDate);
+      end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        return res.status(400).json({ error: 'Invalid custom date range.' });
+      }
+    } else {
+      start = new Date();
+      if (range === '7d') start.setDate(start.getDate() - 7);
+      else if (range === '3m') start.setMonth(start.getMonth() - 3);
+      else if (range === '6m') start.setMonth(start.getMonth() - 6);
+      else start.setDate(start.getDate() - 30);
+      start.setHours(0, 0, 0, 0);
+    }
+
+    const summaryRes = await db.query(
+      `SELECT
+         COUNT(*)::int AS total_orders,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_purchase_amount,
+         COALESCE(AVG(total_inr), 0)::numeric(12,2) AS average_order_value,
+         COUNT(*) FILTER (WHERE status != 'Delivered')::int AS pending_orders,
+         COUNT(*) FILTER (WHERE status = 'Delivered')::int AS completed_orders
+       FROM orders
+       WHERE kitchen_id = $1 AND created_at >= $2 AND created_at <= $3`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+    const s = summaryRes.rows[0] || {};
+
+    const monthlyRes = await db.query(
+      `SELECT
+         TO_CHAR(DATE_TRUNC('month', created_at), 'Mon YYYY') AS month,
+         DATE_TRUNC('month', created_at) AS month_date,
+         COUNT(*)::int AS order_count,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_spent
+       FROM orders
+       WHERE kitchen_id = $1 AND created_at >= $2 AND created_at <= $3
+       GROUP BY DATE_TRUNC('month', created_at)
+       ORDER BY month_date ASC`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    const statusRes = await db.query(
+      `SELECT status, COUNT(*)::int AS count
+       FROM orders
+       WHERE kitchen_id = $1 AND created_at >= $2 AND created_at <= $3
+       GROUP BY status
+       ORDER BY count DESC`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    const categoryRes = await db.query(
+      `SELECT
+         COALESCE(p.category, 'Other') AS category,
+         COALESCE(SUM(oi.line_total_inr), 0)::numeric(12,2) AS total_spent,
+         COALESCE(SUM(oi.quantity_kg), 0)::numeric(10,2) AS total_kg
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN produce_listings p ON p.id = oi.produce_id
+       WHERE o.kitchen_id = $1 AND o.created_at >= $2 AND o.created_at <= $3
+       GROUP BY COALESCE(p.category, 'Other')
+       ORDER BY total_spent DESC`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    const cropsRes = await db.query(
+      `SELECT
+         oi.crop_name_en AS crop_name,
+         COALESCE(SUM(oi.quantity_kg), 0)::numeric(10,2) AS total_kg,
+         COALESCE(SUM(oi.line_total_inr), 0)::numeric(12,2) AS total_spent
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.kitchen_id = $1 AND o.created_at >= $2 AND o.created_at <= $3
+       GROUP BY oi.crop_name_en
+       ORDER BY total_kg DESC
+       LIMIT 6`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    return res.json({
+      summary: {
+        total_orders: Number(s.total_orders || 0),
+        total_purchase_amount: Number(s.total_purchase_amount || 0),
+        average_order_value: Number(s.average_order_value || 0),
+        pending_orders: Number(s.pending_orders || 0),
+        completed_orders: Number(s.completed_orders || 0),
+      },
+      monthly_spending: monthlyRes.rows.map((r) => ({
+        month: r.month,
+        order_count: Number(r.order_count || 0),
+        total_spent: Number(r.total_spent || 0),
+      })),
+      orders_by_status: statusRes.rows.map((r) => ({
+        status: r.status,
+        count: Number(r.count || 0),
+      })),
+      category_breakdown: categoryRes.rows.map((r) => ({
+        category: r.category,
+        total_spent: Number(r.total_spent || 0),
+        total_kg: Number(r.total_kg || 0),
+      })),
+      top_crops: cropsRes.rows.map((r) => ({
+        crop_name: r.crop_name,
+        total_kg: Number(r.total_kg || 0),
+        total_spent: Number(r.total_spent || 0),
+      })),
     });
   } catch (err) {
     return next(err);
@@ -508,6 +630,7 @@ async function getKitchenDashboard(req, res, next) {
 }
 
 module.exports = {
+  sanitizeUser,
   register,
   registerKitchen,
   login,
@@ -517,4 +640,5 @@ module.exports = {
   getKitchenProfile,
   updateKitchenProfile,
   getKitchenDashboard,
+  getKitchenAnalytics,
 };
