@@ -1,5 +1,219 @@
 const db = require('../config/db');
 const { hydrateOrders } = require('./orderController');
+const validatePaginationParams = require('../utils/validatePaginationParams');
+
+const USER_ROLES = ['kitchen', 'farmer', 'driver', 'admin'];
+
+async function listUsers(req, res, next) {
+  try {
+    const searchParam = req.query.search;
+    const role = req.query.role;
+    const status = req.query.status;
+
+    if (searchParam !== undefined && typeof searchParam !== 'string') {
+      return res.status(400).json({ error: 'Search must be a string.' });
+    }
+    const search = (searchParam || '').trim();
+    if (search.length > 100) {
+      return res.status(400).json({ error: 'Search must be no more than 100 characters.' });
+    }
+    if (role !== undefined && (typeof role !== 'string' || !USER_ROLES.includes(role))) {
+      return res.status(400).json({ error: `Role must be one of: ${USER_ROLES.join(', ')}.` });
+    }
+    if (status !== undefined && !['verified', 'unverified'].includes(status)) {
+      return res.status(400).json({ error: 'Status must be verified or unverified.' });
+    }
+
+    const pagination = validatePaginationParams(req.query);
+    if (!pagination.valid) {
+      return res.status(400).json({ error: 'Invalid pagination parameters.', details: pagination.errors });
+    }
+    const offset = (pagination.page - 1) * pagination.limit;
+    if (!Number.isSafeInteger(offset)) {
+      return res.status(400).json({ error: 'Pagination offset exceeds the safe integer range.' });
+    }
+
+    const filters = [];
+    const params = [];
+    if (search) {
+      params.push(`%${search}%`);
+      filters.push(`(full_name ILIKE $${params.length} OR email ILIKE $${params.length})`);
+    }
+    if (role) {
+      params.push(role);
+      filters.push(`role = $${params.length}`);
+    }
+    if (status) {
+      params.push(status === 'verified');
+      filters.push(`verified = $${params.length}`);
+    }
+
+    const whereClause = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+    const countResult = await db.query(
+      `SELECT COUNT(*)::int AS total FROM users ${whereClause}`,
+      params
+    );
+    const userParams = [...params, pagination.limit, offset];
+    const usersResult = await db.query(
+      `SELECT user_id, full_name, email, role, verified, created_at
+       FROM users
+       ${whereClause}
+       ORDER BY created_at DESC, user_id DESC
+       LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      userParams
+    );
+
+    const users = usersResult.rows.map((row) => ({
+      user_id: row.user_id,
+      full_name: row.full_name,
+      email: row.email,
+      role: row.role,
+      account_status: row.verified ? 'Verified' : 'Unverified',
+      created_at: row.created_at,
+    }));
+
+    return res.json({
+      users,
+      pagination: {
+        page: pagination.page,
+        limit: pagination.limit,
+        total: Number(countResult.rows[0].total),
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateUserVerification(req, res, next) {
+  const userIdParam = req.params.userId;
+  const userId = Number(userIdParam);
+  if (!/^[1-9]\d*$/.test(userIdParam) || !Number.isSafeInteger(userId) || userId > 2147483647) {
+    return res.status(400).json({ error: 'User ID must be a positive integer.' });
+  }
+  if (userId === req.user.user_id) {
+    return res.status(403).json({ error: 'Admins cannot change their own verification status.' });
+  }
+
+  const verified = req.body?.verified;
+  if (typeof verified !== 'boolean') {
+    return res.status(400).json({ error: 'The verified field must be a boolean.' });
+  }
+
+  try {
+    const result = await db.query(
+      `UPDATE users
+       SET verified = $1
+       WHERE user_id = $2
+       RETURNING user_id, full_name, role, verified`,
+      [verified, userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'User not found.' });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      user: {
+        user_id: row.user_id,
+        full_name: row.full_name,
+        role: row.role,
+        verified: row.verified,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function listPendingDrivers(req, res, next) {
+  try {
+    const result = await db.query(
+      `SELECT dp.driver_id, u.full_name, u.email, u.phone,
+              dp.vehicle_type, dp.vehicle_registration, dp.license_number,
+              dp.created_at, dp.verification_status
+       FROM driver_profiles dp
+       JOIN users u ON u.user_id = dp.driver_id
+       WHERE dp.verification_status = $1 AND u.role = $2
+       ORDER BY dp.created_at ASC`,
+      ['pending', 'driver']
+    );
+
+    const drivers = result.rows.map((row) => ({
+      driver_id: row.driver_id,
+      full_name: row.full_name,
+      email: row.email,
+      phone: row.phone,
+      vehicle_type: row.vehicle_type,
+      vehicle_registration: row.vehicle_registration,
+      license_number: row.license_number,
+      created_at: row.created_at,
+      verification_status: row.verification_status,
+    }));
+
+    return res.json({ drivers });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function updateDriverVerification(req, res, next) {
+  const driverIdParam = req.params.driverId;
+  const driverId = Number(driverIdParam);
+  if (!/^[1-9]\d*$/.test(driverIdParam) || !Number.isSafeInteger(driverId) || driverId > 2147483647) {
+    return res.status(400).json({ error: 'Driver ID must be a positive integer.' });
+  }
+
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ error: 'A JSON body with verification_status is required.' });
+  }
+
+  const { verification_status: status, verification_notes: notes } = body;
+  if (!['verified', 'rejected'].includes(status)) {
+    return res.status(400).json({ error: 'Verification status must be verified or rejected.' });
+  }
+  if (notes !== undefined && typeof notes !== 'string') {
+    return res.status(400).json({ error: 'Verification notes must be a string.' });
+  }
+  if (typeof notes === 'string' && notes.length > 500) {
+    return res.status(400).json({ error: 'Verification notes must be no more than 500 characters.' });
+  }
+
+  try {
+    const result = await db.query(
+      `UPDATE driver_profiles
+       SET verification_status = $1,
+           verification_notes = COALESCE($2, verification_notes),
+           verified_at = CASE WHEN $1 = 'verified' THEN NOW() ELSE NULL END,
+           verified_by = $3,
+           updated_at = NOW()
+       WHERE driver_id = $4
+       RETURNING driver_id, verification_status, verification_notes,
+                 verified_at, verified_by, updated_at`,
+      [status, notes === undefined ? null : notes, req.user.user_id, driverId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Driver profile not found.' });
+    }
+
+    const row = result.rows[0];
+    return res.json({
+      driver: {
+        driver_id: row.driver_id,
+        verification_status: row.verification_status,
+        verification_notes: row.verification_notes,
+        verified_at: row.verified_at,
+        verified_by: row.verified_by,
+        updated_at: row.updated_at,
+      },
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
 
 async function getDashboardAnalytics(req, res, next) {
   try {
@@ -188,6 +402,10 @@ async function getFarmerPayouts(req, res, next) {
 }
 
 module.exports = {
+  listUsers,
+  updateUserVerification,
+  listPendingDrivers,
+  updateDriverVerification,
   getDashboardAnalytics,
   triggerOrderSplitPayout,
   getFarmerPayouts,
