@@ -1,6 +1,7 @@
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
 const { signToken, setAuthCookie, clearAuthCookie } = require('../middleware/auth');
+const validateEmailFormat = require('../utils/validateEmailFormat');
 
 const REGISTER_ROLES = ['kitchen', 'farmer', 'driver'];
 
@@ -204,13 +205,13 @@ async function registerKitchen(req, res, next) {
       });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    const emailValidation = validateEmailFormat(email);
+    if (!emailValidation.valid) {
       return res.status(400).json({
         error: 'Please enter a valid email address.',
       });
     }
+    const cleanEmail = emailValidation.email.toLowerCase();
 
     const cleanPhone = String(phone).trim();
     const digitsOnly = cleanPhone.replace(/[\s\-+()]/g, '');
@@ -311,11 +312,11 @@ async function loginKitchen(req, res, next) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(cleanEmail)) {
+    const emailValidation = validateEmailFormat(email);
+    if (!emailValidation.valid) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
+    const cleanEmail = emailValidation.email.toLowerCase();
 
     const result = await db.query(
       'SELECT * FROM users WHERE LOWER(email) = LOWER($1)',
@@ -350,6 +351,127 @@ async function loginKitchen(req, res, next) {
   }
 }
 
+async function getKitchenAnalytics(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+    const { range = '30d', startDate, endDate } = req.query;
+
+    let start;
+    let end = new Date();
+    end.setHours(23, 59, 59, 999);
+
+    if (range === 'custom' && startDate && endDate) {
+      start = new Date(startDate);
+      end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+        return res.status(400).json({ error: 'Invalid custom date range.' });
+      }
+    } else {
+      start = new Date();
+      if (range === '7d') start.setDate(start.getDate() - 7);
+      else if (range === '3m') start.setMonth(start.getMonth() - 3);
+      else if (range === '6m') start.setMonth(start.getMonth() - 6);
+      else start.setDate(start.getDate() - 30);
+      start.setHours(0, 0, 0, 0);
+    }
+
+    const summaryRes = await db.query(
+      `SELECT
+         COUNT(*)::int AS total_orders,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_purchase_amount,
+         COALESCE(AVG(total_inr), 0)::numeric(12,2) AS average_order_value,
+         COUNT(*) FILTER (WHERE status != 'Delivered')::int AS pending_orders,
+         COUNT(*) FILTER (WHERE status = 'Delivered')::int AS completed_orders
+       FROM orders
+       WHERE kitchen_id = $1 AND created_at >= $2 AND created_at <= $3`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+    const s = summaryRes.rows[0] || {};
+
+    const monthlyRes = await db.query(
+      `SELECT
+         TO_CHAR(DATE_TRUNC('month', created_at), 'Mon YYYY') AS month,
+         DATE_TRUNC('month', created_at) AS month_date,
+         COUNT(*)::int AS order_count,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_spent
+       FROM orders
+       WHERE kitchen_id = $1 AND created_at >= $2 AND created_at <= $3
+       GROUP BY DATE_TRUNC('month', created_at)
+       ORDER BY month_date ASC`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    const statusRes = await db.query(
+      `SELECT status, COUNT(*)::int AS count
+       FROM orders
+       WHERE kitchen_id = $1 AND created_at >= $2 AND created_at <= $3
+       GROUP BY status
+       ORDER BY count DESC`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    const categoryRes = await db.query(
+      `SELECT
+         COALESCE(p.category, 'Other') AS category,
+         COALESCE(SUM(oi.line_total_inr), 0)::numeric(12,2) AS total_spent,
+         COALESCE(SUM(oi.quantity_kg), 0)::numeric(10,2) AS total_kg
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       LEFT JOIN produce_listings p ON p.id = oi.produce_id
+       WHERE o.kitchen_id = $1 AND o.created_at >= $2 AND o.created_at <= $3
+       GROUP BY COALESCE(p.category, 'Other')
+       ORDER BY total_spent DESC`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    const cropsRes = await db.query(
+      `SELECT
+         oi.crop_name_en AS crop_name,
+         COALESCE(SUM(oi.quantity_kg), 0)::numeric(10,2) AS total_kg,
+         COALESCE(SUM(oi.line_total_inr), 0)::numeric(12,2) AS total_spent
+       FROM order_items oi
+       JOIN orders o ON o.id = oi.order_id
+       WHERE o.kitchen_id = $1 AND o.created_at >= $2 AND o.created_at <= $3
+       GROUP BY oi.crop_name_en
+       ORDER BY total_kg DESC
+       LIMIT 6`,
+      [userId, start.toISOString(), end.toISOString()]
+    );
+
+    return res.json({
+      summary: {
+        total_orders: Number(s.total_orders || 0),
+        total_purchase_amount: Number(s.total_purchase_amount || 0),
+        average_order_value: Number(s.average_order_value || 0),
+        pending_orders: Number(s.pending_orders || 0),
+        completed_orders: Number(s.completed_orders || 0),
+      },
+      monthly_spending: monthlyRes.rows.map((r) => ({
+        month: r.month,
+        order_count: Number(r.order_count || 0),
+        total_spent: Number(r.total_spent || 0),
+      })),
+      orders_by_status: statusRes.rows.map((r) => ({
+        status: r.status,
+        count: Number(r.count || 0),
+      })),
+      category_breakdown: categoryRes.rows.map((r) => ({
+        category: r.category,
+        total_spent: Number(r.total_spent || 0),
+        total_kg: Number(r.total_kg || 0),
+      })),
+      top_crops: cropsRes.rows.map((r) => ({
+        crop_name: r.crop_name,
+        total_kg: Number(r.total_kg || 0),
+        total_spent: Number(r.total_spent || 0),
+      })),
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function getKitchenProfile(req, res, next) {
   try {
     const userId = req.user.user_id || req.user.id;
@@ -370,7 +492,145 @@ async function getKitchenProfile(req, res, next) {
   }
 }
 
+async function updateKitchenProfile(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+    const {
+      business_name,
+      full_name,
+      phone,
+      address,
+      city,
+      district,
+      state,
+      gstin,
+    } = req.body;
+
+    if (
+      !business_name ||
+      !full_name ||
+      !phone ||
+      !address ||
+      !city ||
+      !district ||
+      !state
+    ) {
+      return res.status(400).json({
+        error:
+          'Kitchen name, owner full name, phone, address, city, district, and state are required.',
+      });
+    }
+
+    const cleanPhone = String(phone).trim();
+    const digitsOnly = cleanPhone.replace(/[\s\-+()]/g, '');
+    if (!/^(\+?91)?[6-9]\d{9}$/.test(digitsOnly) && !/^\d{10,15}$/.test(digitsOnly)) {
+      return res.status(400).json({
+        error: 'Please enter a valid 10-digit phone number.',
+      });
+    }
+
+    const cleanGstin = gstin ? String(gstin).trim().toUpperCase() : null;
+    if (cleanGstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(cleanGstin)) {
+      return res.status(400).json({
+        error: 'Invalid GSTIN format. Must be a valid 15-character GSTIN.',
+      });
+    }
+
+    const result = await db.query(
+      `UPDATE users
+       SET business_name = $1,
+           full_name = $2,
+           phone = $3,
+           address = $4,
+           city = $5,
+           district = $6,
+           state = $7,
+           village_or_area = $5,
+           gstin = $8
+       WHERE user_id = $9 AND role = 'kitchen'
+       RETURNING user_id, full_name, email, phone, business_name, address,
+                 city, district, state, gstin, role, verified, created_at`,
+      [
+        String(business_name).trim(),
+        String(full_name).trim(),
+        cleanPhone,
+        String(address).trim(),
+        String(city).trim(),
+        String(district).trim(),
+        String(state).trim(),
+        cleanGstin,
+        userId,
+      ]
+    );
+
+    const profile = result.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+
+    return res.json({
+      message: 'Kitchen profile updated successfully.',
+      profile,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getKitchenDashboard(req, res, next) {
+  try {
+    const userId = req.user.user_id || req.user.id;
+
+    const profileRes = await db.query(
+      `SELECT user_id, full_name, email, phone, business_name, address,
+              city, district, state, gstin, role, verified, created_at
+       FROM users
+       WHERE user_id = $1 AND role = 'kitchen'`,
+      [userId]
+    );
+    const profile = profileRes.rows[0];
+    if (!profile) {
+      return res.status(404).json({ error: 'Kitchen profile not found.' });
+    }
+
+    const statsRes = await db.query(
+      `SELECT
+         COUNT(*)::int AS total_orders,
+         COUNT(*) FILTER (WHERE status != 'Delivered')::int AS pending_orders,
+         COUNT(*) FILTER (WHERE status = 'Delivered')::int AS completed_orders,
+         COALESCE(SUM(total_inr), 0)::numeric(12,2) AS total_purchase_amount
+       FROM orders
+       WHERE kitchen_id = $1`,
+      [userId]
+    );
+    const statsRow = statsRes.rows[0] || {};
+
+    const recentOrdersRes = await db.query(
+      `SELECT id, order_code, status, total_inr, total_weight_kg, delivery_slot, delivery_date, created_at
+       FROM orders
+       WHERE kitchen_id = $1
+       ORDER BY created_at DESC
+       LIMIT 5`,
+      [userId]
+    );
+
+    return res.json({
+      profile,
+      stats: {
+        total_orders: Number(statsRow.total_orders || 0),
+        pending_orders: Number(statsRow.pending_orders || 0),
+        completed_orders: Number(statsRow.completed_orders || 0),
+        total_purchase_amount: Number(statsRow.total_purchase_amount || 0),
+      },
+      recent_orders: recentOrdersRes.rows || [],
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
+  sanitizeUser,
   register,
   registerKitchen,
   login,
@@ -378,4 +638,7 @@ module.exports = {
   logout,
   getMe,
   getKitchenProfile,
+  updateKitchenProfile,
+  getKitchenDashboard,
+  getKitchenAnalytics,
 };
