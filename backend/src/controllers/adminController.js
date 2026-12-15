@@ -127,6 +127,120 @@ async function updateUserVerification(req, res, next) {
   }
 }
 
+async function assignOrderDriver(req, res, next) {
+  const orderIdParam = req.params.orderId;
+  const orderId = Number(orderIdParam);
+  if (!/^[1-9]\d*$/.test(orderIdParam) || !Number.isSafeInteger(orderId) || orderId > 2147483647) {
+    return res.status(400).json({ error: 'Order ID must be a positive integer.' });
+  }
+
+  const { driver_id: driverId } = req.body || {};
+  if (typeof driverId !== 'number' || !Number.isSafeInteger(driverId) || driverId <= 0 || driverId > 2147483647) {
+    return res.status(400).json({ error: 'driver_id must be a positive integer.' });
+  }
+
+  let client;
+  let transactionStarted = false;
+  try {
+    client = await db.getClient();
+    await client.query('BEGIN');
+    transactionStarted = true;
+
+    const orderResult = await client.query(
+      'SELECT id FROM orders WHERE id = $1 FOR UPDATE',
+      [orderId]
+    );
+    if (orderResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const driverResult = await client.query(
+      `SELECT user_id, full_name
+       FROM users
+       WHERE user_id = $1 AND role = $2
+       FOR UPDATE`,
+      [driverId, 'driver']
+    );
+    if (driverResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Driver not found.' });
+    }
+
+    const profileResult = await client.query(
+      `SELECT verification_status, availability_status
+       FROM driver_profiles
+       WHERE driver_id = $1
+       FOR UPDATE`,
+      [driverId]
+    );
+    if (profileResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(409).json({ error: 'Driver does not have a verification profile.' });
+    }
+
+    const driverProfile = profileResult.rows[0];
+    if (driverProfile.verification_status !== 'verified') {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(409).json({ error: 'Driver is not verified.' });
+    }
+    if (driverProfile.availability_status !== 'available') {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(409).json({ error: 'Driver is unavailable.' });
+    }
+
+    const orderUpdate = await client.query(
+      `UPDATE orders
+       SET driver_id = $1, updated_at = NOW()
+       WHERE id = $2
+       RETURNING id`,
+      [driverId, orderId]
+    );
+    if (orderUpdate.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const deliveryUpdate = await client.query(
+      `UPDATE deliveries
+       SET driver_id = $1
+       WHERE order_id = $2
+       RETURNING order_id`,
+      [driverId, orderId]
+    );
+    if (deliveryUpdate.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionStarted = false;
+      return res.status(404).json({ error: 'Delivery record not found for this order.' });
+    }
+
+    await client.query('COMMIT');
+    transactionStarted = false;
+
+    return res.json({
+      assignment: {
+        order_id: orderId,
+        driver_id: driverId,
+        driver_name: driverResult.rows[0].full_name,
+        status: 'assigned',
+      },
+    });
+  } catch (err) {
+    if (transactionStarted && client) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* preserve the original error */ }
+    }
+    return next(err);
+  } finally {
+    if (client) client.release();
+  }
+}
+
 async function listPendingDrivers(req, res, next) {
   try {
     const result = await db.query(
@@ -404,6 +518,7 @@ async function getFarmerPayouts(req, res, next) {
 module.exports = {
   listUsers,
   updateUserVerification,
+  assignOrderDriver,
   listPendingDrivers,
   updateDriverVerification,
   getDashboardAnalytics,
