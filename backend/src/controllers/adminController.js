@@ -241,6 +241,37 @@ async function assignOrderDriver(req, res, next) {
   }
 }
 
+async function listAvailableDrivers(req, res, next) {
+  try {
+    const result = await db.query(
+      `SELECT dp.driver_id, u.full_name, u.phone,
+              dp.vehicle_type, dp.vehicle_registration,
+              dp.availability_status, dp.verification_status
+       FROM driver_profiles dp
+       JOIN users u ON u.user_id = dp.driver_id
+       WHERE dp.verification_status = $1
+         AND dp.availability_status = $2
+         AND u.role = $3
+       ORDER BY u.full_name ASC, dp.driver_id ASC`,
+      ['verified', 'available', 'driver']
+    );
+
+    const drivers = result.rows.map((row) => ({
+      driver_id: row.driver_id,
+      full_name: row.full_name,
+      phone: row.phone,
+      vehicle_type: row.vehicle_type,
+      vehicle_registration: row.vehicle_registration,
+      availability_status: row.availability_status,
+      verification_status: row.verification_status,
+    }));
+
+    return res.json({ drivers });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function listPendingDrivers(req, res, next) {
   try {
     const result = await db.query(
@@ -519,6 +550,7 @@ module.exports = {
   listUsers,
   updateUserVerification,
   assignOrderDriver,
+  listAvailableDrivers,
   listPendingDrivers,
   updateDriverVerification,
   getDashboardAnalytics,
