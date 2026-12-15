@@ -853,9 +853,23 @@ function AdminCommandCenterContent() {
                       <span className="text-[11px] text-emerald-900/60">{order.kitchen_area}</span>
                     </td>
                     <td className="py-3.5 px-3 align-top">
-                      <span className="font-bold text-forest-900 tabular-nums block">
-                        {order.total_weight_kg} kg • {formatINR(order.total_inr)}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-forest-900 tabular-nums">
+                          {order.total_weight_kg} kg • {formatINR(order.total_inr)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void handleCopyText(String(order.total_inr), 'Order Amount');
+                          }}
+                          aria-label={`Copy order amount ${order.total_inr} for ${order.order_code}`}
+                          title="Copy Order Amount"
+                          className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                        >
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                       <span className="text-[11px] text-emerald-900/60">
                         {order.delivery?.route_name || 'Local Farm Route'}
                       </span>
