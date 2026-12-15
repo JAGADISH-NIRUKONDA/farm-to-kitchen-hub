@@ -141,3 +141,122 @@ CREATE INDEX idx_orders_kitchen ON orders(kitchen_id);
 CREATE INDEX idx_orders_status ON orders(status);
 CREATE INDEX idx_order_items_farmer ON order_items(farmer_id);
 CREATE INDEX idx_payouts_farmer_status ON payouts(farmer_id, status);
+-- Driver profile, availability, and verification foundation.
+-- Apply after the core users table exists.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'users_user_id_role_unique'
+          AND conrelid = 'users'::regclass
+    ) THEN
+        ALTER TABLE users
+            ADD CONSTRAINT users_user_id_role_unique UNIQUE (user_id, role);
+    END IF;
+END;
+$$;
+
+CREATE TABLE IF NOT EXISTS driver_profiles (
+    driver_id INTEGER PRIMARY KEY,
+    role VARCHAR(20) NOT NULL DEFAULT 'driver' CHECK (role = 'driver'),
+    vehicle_type VARCHAR(40),
+    vehicle_registration VARCHAR(20),
+    license_number VARCHAR(40),
+    license_expires_on DATE,
+    availability_status VARCHAR(20) NOT NULL DEFAULT 'unavailable'
+        CHECK (availability_status IN ('available', 'unavailable')),
+    availability_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    verification_status VARCHAR(20) NOT NULL DEFAULT 'pending'
+        CHECK (verification_status IN ('pending', 'verified', 'rejected')),
+    verification_notes TEXT,
+    verified_at TIMESTAMPTZ,
+    verified_by INTEGER REFERENCES users(user_id) ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT driver_profiles_verified_at_consistent CHECK (
+        (verification_status = 'verified' AND verified_at IS NOT NULL)
+        OR (verification_status <> 'verified' AND verified_at IS NULL)
+    ),
+    CONSTRAINT driver_profiles_vehicle_registration_unique UNIQUE (vehicle_registration),
+    CONSTRAINT driver_profiles_license_number_unique UNIQUE (license_number),
+    CONSTRAINT driver_profiles_driver_user_fk FOREIGN KEY (driver_id, role)
+        REFERENCES users(user_id, role) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_driver_profiles_availability
+    ON driver_profiles (availability_status, driver_id);
+CREATE INDEX IF NOT EXISTS idx_driver_profiles_verification
+    ON driver_profiles (verification_status, driver_id);
+
+-- Case-insensitive email and driver phone uniqueness for driver registration.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
+    ON users (LOWER(email))
+    WHERE email IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
+    ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
+    WHERE role = 'driver';
+
+-- Registration uniqueness guarantees used by POST /api/drivers/register.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
+    ON users (LOWER(email))
+    WHERE email IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
+    ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
+    WHERE role = 'driver';
+
+CREATE TABLE recurring_orders (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    quantity_kg NUMERIC(10,2) NOT NULL CHECK (quantity_kg > 0),
+    frequency VARCHAR(20) NOT NULL CHECK (frequency IN ('daily', 'weekly', 'biweekly', 'monthly')),
+    start_date DATE NOT NULL,
+    end_date DATE,
+    next_run_date DATE NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paused', 'cancelled')),
+    last_run_at TIMESTAMPTZ,
+    last_error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE saved_products (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kitchen_id, produce_id)
+);
+
+CREATE TABLE recently_viewed_products (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    produce_id INTEGER NOT NULL REFERENCES produce_listings(id) ON DELETE CASCADE,
+    viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (kitchen_id, produce_id)
+);
+
+CREATE TABLE notifications (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    order_id INTEGER REFERENCES orders(id) ON DELETE CASCADE,
+    title VARCHAR(160) NOT NULL,
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE delivery_addresses (
+    id SERIAL PRIMARY KEY,
+    kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    label VARCHAR(60) NOT NULL DEFAULT 'Kitchen',
+    contact_name VARCHAR(120) NOT NULL,
+    phone VARCHAR(20) NOT NULL,
+    address TEXT NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    district VARCHAR(100) NOT NULL,
+    state VARCHAR(100) NOT NULL,
+    postal_code VARCHAR(15) NOT NULL,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -54,6 +54,23 @@ new/
 - **Zero-Oversell Transactional Checkout (`POST /api/orders`)**: Wraps order creation in PostgreSQL `BEGIN` / `COMMIT` / `ROLLBACK` with deterministic `SELECT ... FOR UPDATE OF p` row-level locks on `produce_listings`, automatically decrementing stock, generating crate delivery manifests, and computing per-farmer UPI payout splits.
 - **JWT & HTTP-Only Cookie Auth + Strict Role-Based Routing (`AuthGuard`)**: Enforces `kitchen`, `farmer`, `driver`, and `admin` permissions via `bcryptjs` password hashing, `jsonwebtoken` (`{ user_id, username, role, full_name }`), HTTP-only cookies + Bearer tokens, and frontend `AuthGuard` redirects.
 
+### Driver Profile API
+
+Both endpoints require the existing JWT session and the `driver` role. They always use the authenticated user ID, so a driver cannot request or update another driver's profile.
+
+- `GET /api/drivers/profile` returns the driver's `user_id`, full name, phone, email, vehicle type, vehicle registration, driving licence number, village/city, and verification status.
+- `PUT /api/drivers/profile` accepts one or more editable fields: `full_name`, `phone`, `email`, `vehicle_type`, `vehicle_registration`, `license_number`, and `village_or_city`. User ID, role, verification status, and password fields are rejected. Email, phone, vehicle registration, and licence duplicates return `409`; invalid or protected fields return `400`.
+
+Responses use the standard success envelope `{ success, message, data }`. A driver without a profile row yet receives the same profile resource with empty vehicle fields and `pending` status; the first update creates that row while preserving verification state thereafter.
+
+### Driver Registration API
+
+`POST /api/drivers/register` publicly registers a driver and returns the existing JWT and HTTP-only auth cookie on success. The backend always assigns the `driver` role; submitted accounts start with `verification_status: "pending"` and `verified: false`.
+
+Required JSON fields: `full_name`, `phone`, `email`, `password` (at least 8 characters), `vehicle_type`, `vehicle_registration`, `license_number`, and `village_or_city`. A successful request returns HTTP `201` with `{ message, token, user, verification_status }`. Invalid fields return `400`; duplicate email, driver phone, or licence returns `409`. Passwords are bcrypt hashed and account/profile writes are transactional.
+
+Existing databases should apply `backend/database/migration_052_driver_registration.sql` after migration 051. It adds case-insensitive email uniqueness and normalized phone uniqueness for driver accounts. Fresh databases receive these indexes from `schema.sql`.
+
 ---
 
 ## Database Schema Diagram (PostgreSQL)
@@ -68,6 +85,7 @@ erDiagram
     orders ||--|| deliveries : "tracked by"
     orders ||--|{ payouts : "splits into"
     users ||--o{ payouts : "receives (farmer)"
+    users ||--o| driver_profiles : "has driver profile"
 
     users {
         serial id PK
@@ -83,6 +101,17 @@ erDiagram
         varchar gstin
         numeric distance_km
         numeric rating
+    }
+
+    driver_profiles {
+        int driver_id PK, FK
+        varchar vehicle_type
+        varchar vehicle_registration UK
+        varchar license_number UK
+        varchar availability_status
+        varchar verification_status
+        int verified_by FK
+        timestamptz verified_at
     }
 
     produce_listings {
@@ -199,6 +228,8 @@ psql -U postgres -c "CREATE DATABASE farm_to_kitchen;"
 # Run schema.sql + seed.sql via Node script
 npm run db:init
 ```
+
+The schema bootstrap includes `driver_profiles`, which stores driver vehicle and license details, availability, and verification state against the existing `users` account. Existing installations can apply the additive, idempotent migration with `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/database/migration_051_driver_module_foundation.sql` (or connect with the configured `PG*` credentials). Driver profiles reference the existing user ID; JWT authentication and the `driver` role guard continue to use `users`.
 
 ### 5. Launch Both Backend & Frontend Simultaneously
 From the repository root, run a single command powered by `concurrently`:
