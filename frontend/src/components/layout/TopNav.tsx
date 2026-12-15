@@ -82,6 +82,15 @@ export function TopNav() {
                 </div>
               </Link>
 
+              {user.role === 'kitchen' && (
+                <Link
+                  href="/dashboard/kitchen/profile"
+                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold border border-emerald-900/15 bg-white/80 hover:bg-emerald-50 text-forest-900 transition-colors"
+                >
+                  Profile
+                </Link>
+              )}
+
               <motion.button
                 whileTap={{ scale: 0.95 }}
                 onClick={handleLogout}

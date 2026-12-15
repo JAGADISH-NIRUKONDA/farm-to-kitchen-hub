@@ -89,6 +89,7 @@ function AdminCommandCenterContent() {
   const [busyOrderId, setBusyOrderId] = useState<number | null>(null);
   const [commandCenterRefreshing, setCommandCenterRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<{ orderCode: string; status: 'success' | 'error' } | null>(null);
   const [directoryUsers, setDirectoryUsers] = useState<DirectoryUser[]>([]);
   const [directoryPagination, setDirectoryPagination] = useState<DirectoryResponse['pagination']>({
     page: 1,
@@ -177,8 +178,10 @@ function AdminCommandCenterContent() {
     try {
       await navigator.clipboard.writeText(value);
       showToast('Copied!');
+      return true;
     } catch {
       showToast(`Could not copy ${label}`);
+      return false;
     }
   };
 
@@ -211,6 +214,14 @@ function AdminCommandCenterContent() {
     } catch {
       showToast('Could not export users to CSV');
     }
+  };
+
+  const handleCopyOrderCode = async (orderCode: string) => {
+    const copied = await handleCopyText(orderCode, 'Order ID');
+    setCopyFeedback({ orderCode, status: copied ? 'success' : 'error' });
+    setTimeout(() => {
+      setCopyFeedback((current) => (current?.orderCode === orderCode ? null : current));
+    }, 1800);
   };
 
   const handleAdvanceStatus = async (orderId: number, nextStatus: OrderStatus) => {
@@ -780,6 +791,7 @@ function AdminCommandCenterContent() {
                   key={st}
                   onClick={() => setStatusFilter(st)}
                   aria-label={`${st}: ${count} ${count === 1 ? 'order' : 'orders'}`}
+                  aria-pressed={active}
                   className={`relative px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ${
                     active ? 'text-white' : 'text-forest-900 bg-white/70 border border-emerald-900/10'
                   }`}
@@ -863,7 +875,7 @@ function AdminCommandCenterContent() {
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            void handleCopyText(order.order_code, 'Order ID');
+                            void handleCopyOrderCode(order.order_code);
                           }}
                           aria-label={`Copy order ID ${order.order_code}`}
                           title="Copy Order ID"
@@ -871,6 +883,16 @@ function AdminCommandCenterContent() {
                         >
                           <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
+                        {copyFeedback?.orderCode === order.order_code && (
+                          <span
+                            role="status"
+                            className={`text-[10px] font-semibold whitespace-nowrap ${
+                              copyFeedback.status === 'success' ? 'text-emerald-700' : 'text-rose-700'
+                            }`}
+                          >
+                            {copyFeedback.status === 'success' ? 'Copied!' : 'Copy failed'}
+                          </span>
+                        )}
                       </div>
                       <span className="text-[11px] text-emerald-900/60">{order.delivery_slot}</span>
                     </td>
