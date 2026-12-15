@@ -152,12 +152,12 @@ function AdminCommandCenterContent() {
     setTimeout(() => setToast(null), 2600);
   };
 
-  const handleCopyOrderId = async (orderCode: string) => {
+  const handleCopyText = async (value: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(orderCode);
+      await navigator.clipboard.writeText(value);
       showToast('Copied!');
     } catch {
-      showToast('Could not copy Order ID');
+      showToast(`Could not copy ${label}`);
     }
   };
 
@@ -526,7 +526,23 @@ function AdminCommandCenterContent() {
                   ) : (
                     directoryUsers.map((directoryUser) => (
                       <tr key={directoryUser.user_id} className="hover:bg-emerald-50/40">
-                        <td className="px-4 py-3.5 font-bold text-forest-900">{directoryUser.full_name}</td>
+                        <td className="px-4 py-3.5 font-bold text-forest-900">
+                          <div className="flex items-center gap-1.5">
+                            <span>{directoryUser.full_name}</span>
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void handleCopyText(String(directoryUser.user_id), 'User ID');
+                              }}
+                              aria-label={`Copy user ID ${directoryUser.user_id}`}
+                              title="Copy user ID"
+                              className="p-1 rounded-md text-emerald-900/55 hover:text-forest-900 hover:bg-emerald-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-forest-900"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
                         <td className="px-4 py-3.5 text-emerald-900/70">{directoryUser.email || '—'}</td>
                         <td className="px-4 py-3.5">
                           <span className="inline-flex px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 font-semibold capitalize">
@@ -679,7 +695,7 @@ function AdminCommandCenterContent() {
                           type="button"
                           onClick={(event) => {
                             event.stopPropagation();
-                            void handleCopyOrderId(order.order_code);
+                            void handleCopyText(order.order_code, 'Order ID');
                           }}
                           aria-label={`Copy order ID ${order.order_code}`}
                           title="Copy Order ID"
