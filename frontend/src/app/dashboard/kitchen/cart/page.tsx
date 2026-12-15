@@ -239,15 +239,13 @@ export default function KitchenCartPage() {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled
-                    title="Checkout UI coming in PR 042"
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700/50 px-4 py-3 text-sm font-semibold text-white cursor-not-allowed"
+                  <Link
+                    href="/dashboard/kitchen/checkout"
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors"
                   >
-                    Proceed to Checkout (PR 042)
+                    Proceed to Checkout
                     <ArrowRight className="h-4 w-4" />
-                  </button>
+                  </Link>
                 </div>
               </div>
             </div>
