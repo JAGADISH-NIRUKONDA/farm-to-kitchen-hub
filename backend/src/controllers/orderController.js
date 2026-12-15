@@ -514,11 +514,56 @@ async function getKitchenOrderHistory(req, res, next) {
   }
 }
 
+async function getKitchenOrderDetails(req, res, next) {
+  try {
+    const kitchenId = req.user.user_id || req.user.id;
+    const orderId = Number(req.params.id);
+
+    if (!Number.isInteger(orderId) || orderId <= 0) {
+      return res.status(400).json({ error: 'Invalid order ID.' });
+    }
+
+    const orderRes = await db.query(
+      `SELECT o.id, o.order_code, o.status, o.subtotal_inr, o.gst_inr,
+              o.delivery_fee_inr, o.total_inr, o.mandi_savings_inr, o.total_weight_kg,
+              o.delivery_slot, o.delivery_date, o.notes, o.created_at, o.updated_at,
+              u.business_name, u.full_name, u.phone, u.address, u.city, u.district, u.state
+       FROM orders o
+       JOIN users u ON u.user_id = o.kitchen_id
+       WHERE o.id = $1 AND o.kitchen_id = $2`,
+      [orderId, kitchenId]
+    );
+
+    const order = orderRes.rows[0];
+    if (!order) {
+      return res.status(404).json({ error: 'Order not found.' });
+    }
+
+    const itemsRes = await db.query(
+      `SELECT oi.id, oi.produce_id, oi.crop_name_en, oi.crop_name_te,
+              oi.quantity_kg, oi.unit_price_inr, oi.line_total_inr,
+              u.full_name AS farmer_name
+       FROM order_items oi
+       JOIN users u ON u.user_id = oi.farmer_id
+       WHERE oi.order_id = $1`,
+      [orderId]
+    );
+
+    return res.json({
+      order,
+      items: itemsRes.rows,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   hydrateOrders,
   createOrder,
   listOrders,
   getKitchenOrderHistory,
+  getKitchenOrderDetails,
   updateOrderStatus,
   markFarmerReady,
 };
