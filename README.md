@@ -99,9 +99,9 @@ Apply `backend/database/migration_058_delivery_status.sql` after migration 057 o
 - `GET /api/deliveries/:deliveryId/status` requires a driver or admin JWT. Admins can view any delivery; drivers can view only their own. The response includes current state and audit history.
 - `PATCH /api/deliveries/:deliveryId/status` requires the authenticated, verified assigned driver and accepts `{ "status": "IN_TRANSIT", "notes": "Optional note" }`.
 - Transitions are sequential: `PICKED_UP` → `IN_TRANSIT` → `ARRIVED_AT_DESTINATION` → `DELIVERED`. `IN_TRANSIT` requires the pickup status and weighed pickup verification to be complete. Updates lock the delivery row and write status/history in one transaction; completed deliveries reject further updates with `409`.
-- `DELIVERED` completes the assignment and order. Driver availability is recalculated after completion and returns to `available` only when no other active deliveries remain. This API does not add a new proof-of-delivery requirement; the existing drop-off endpoint remains available, and stricter POD enforcement is left for PR 060.
+- `DELIVERED` completes the assignment and order only when a proof record exists. Driver availability is recalculated after completion and returns to `available` only when no other active deliveries remain. Delivery proof submission atomically creates the proof and final status event.
 
-The driver dashboard shows delivery states and event timestamps below the pickup timeline. Drivers advance transit and destination statuses there; the existing drop-off action completes delivery.
+The driver dashboard shows delivery states and event timestamps below the pickup timeline. Drivers advance transit and destination statuses there; final completion requires the proof-of-delivery form.
 
 ### Delivery Progress API
 
@@ -111,9 +111,28 @@ Apply `backend/database/migration_058_delivery_status.sql` after migration 057 o
 - `PATCH /api/deliveries/:deliveryId/status` requires a verified driver JWT for the assigned driver and accepts `{ "status": "IN_TRANSIT", "notes": "Optional note" }`.
 - Sequential transitions: `PICKED_UP` → `IN_TRANSIT` → `ARRIVED_AT_DESTINATION` → `DELIVERED`. Transit is blocked until pickup is both `PICKED_UP` and weighed/verified. Repeated or skipped transitions return `409`.
 - Updates lock the delivery row and update status/history in one transaction. `DELIVERED` also completes the assignment/order and recalculates availability; the driver becomes `available` only when no other active assignments remain. Completed deliveries are immutable through this API.
-- Existing drop-off verification remains available after `ARRIVED_AT_DESTINATION` and continues recording its current proof fields. The current server does not enforce an actual POD upload, so strict POD enforcement remains for PR 060.
+- The legacy `/dropoff` endpoint returns `410` and directs clients to the proof-of-delivery API. No photo/signature upload is offered because the project has no evidence storage infrastructure.
 
-The driver dashboard displays delivery status and event timestamps alongside pickup progress. It allows the driver to mark transit and destination arrival; the existing drop-off action records final completion.
+The driver dashboard displays delivery status and event timestamps alongside pickup progress. It allows the driver to mark transit and destination arrival; the proof-of-delivery form records final completion.
+
+### Proof of Delivery API
+
+Apply `backend/database/migration_060_proof_of_delivery.sql` after migration 058 on existing databases. It adds one immutable proof record per delivery with recipient, confirmation, received weight, optional notes, submitter and timestamp. No photo or signature evidence is stored because no file storage service exists.
+
+- `POST /api/deliveries/:deliveryId/proof-of-delivery` requires an authenticated, verified driver assigned to an active delivery at `ARRIVED_AT_DESTINATION`. It accepts `recipient_name`, `confirmation_details`, `delivered_quantity_kg`, and optional `notes`. The received weight must be positive and cannot exceed the verified pickup weight (or expected weight if pickup weight is unavailable).
+- Proof submission, `DELIVERED` status/history, order completion and driver availability recalculation happen in one transaction. A delivery can have only one proof; duplicate submissions return `409`. Proof records cannot be edited through the API.
+- The migration does not invent proof records for deliveries completed before this feature; those historic deliveries may return `{ proof: null }` because the old generated photo references were not evidence.
+- `GET /api/deliveries/:deliveryId/proof-of-delivery` is available to the assigned driver, the kitchen that owns the order, and admins. It returns `{ proof: null }` if proof has not been submitted yet.
+- Direct `PATCH /api/deliveries/:deliveryId/status` to `DELIVERED` requires an existing saved proof. The old order-ID `/dropoff` route no longer completes deliveries and returns `410`.
+- Driver dashboard users submit recipient, confirmation and quantity details after destination arrival. The kitchen dashboard shows the saved proof. Both use English/Telugu labels.
+
+### Delivery Tracking Timeline
+
+- `GET /api/deliveries/:deliveryId/tracking` returns the delivery's assignment, pickup and delivery progress as one chronological timeline. It reads assignment timestamps from `deliveries`, pickup events from `delivery_pickup_status_history`, and transit/completion events from `delivery_status_history`; it does not create duplicate event records.
+- Access requires a kitchen, driver, or admin JWT. A driver may view only an assigned delivery, a kitchen may view deliveries for its own orders, and an admin may view any delivery. Drivers must be verified; unrelated roles receive `403`, and unknown delivery IDs receive `404`.
+- Events include their status, timestamp, notes, and actor where available. Assignment confirmation is shown as `DELIVERY_ASSIGNED`; a separate driver acceptance event is not supported by the assignment workflow.
+- Kitchen and driver dashboards show completed and pending stages, current status, last update, and permitted driver details. The timeline refreshes every 30 seconds and cancels its timer and in-flight request when it unmounts. Labels follow the existing English/Telugu language setting.
+- No database migration is required; the timeline reuses the existing delivery and status-history structures.
 
 ### Driver Dashboard
 
@@ -140,6 +159,7 @@ erDiagram
     produce_listings ||--o{ order_items : "fulfilled from"
     orders ||--|| deliveries : "tracked by"
     deliveries ||--o{ delivery_status_history : "status audit"
+    deliveries ||--o| delivery_proofs : "completion evidence"
     orders ||--|{ payouts : "splits into"
     users ||--o{ payouts : "receives (farmer)"
     users ||--o| driver_profiles : "has driver profile"
@@ -238,6 +258,17 @@ erDiagram
         int updated_by FK
         varchar notes
         timestamptz created_at
+    }
+
+    delivery_proofs {
+        bigint id PK
+        int delivery_id FK, UK
+        int driver_id FK
+        varchar recipient_name
+        varchar confirmation_details
+        numeric delivered_quantity_kg
+        varchar notes
+        timestamptz submitted_at
     }
 
     payouts {
