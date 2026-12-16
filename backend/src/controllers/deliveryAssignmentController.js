@@ -138,7 +138,8 @@ async function assignDelivery(req, res, next) {
     );
     const assigned = await client.query(
       `UPDATE deliveries
-       SET driver_id = $1, assignment_status = 'assigned', assigned_at = NOW(), assigned_by = $2
+       SET driver_id = $1, assignment_status = 'assigned', assigned_at = NOW(), assigned_by = $2,
+           pickup_status = 'ASSIGNED', pickup_status_updated_at = NOW()
        WHERE id = $3 AND assignment_status = 'unassigned' AND driver_id IS NULL
        RETURNING id AS assignment_id, order_id, driver_id, assignment_status, assigned_at, assigned_by`,
       [driverId, req.user.user_id || req.user.id, delivery.id]
@@ -147,6 +148,11 @@ async function assignDelivery(req, res, next) {
       await client.query('ROLLBACK');
       return res.status(409).json({ success: false, error: { code: 'ALREADY_ASSIGNED', message: 'Order assignment changed concurrently.' } });
     }
+    await client.query(
+      `INSERT INTO delivery_pickup_status_history (delivery_id, driver_id, changed_by, status)
+       VALUES ($1, $2, $3, 'ASSIGNED')`,
+      [delivery.id, driverId, req.user.user_id || req.user.id]
+    );
     await client.query(
       `UPDATE driver_profiles SET availability_status = 'on_delivery',
        availability_updated_at = NOW(), updated_at = NOW() WHERE driver_id = $1`,
