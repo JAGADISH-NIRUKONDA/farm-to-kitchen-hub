@@ -137,6 +137,7 @@ Apply `backend/database/migration_060_proof_of_delivery.sql` after migration 058
 ### Driver Dashboard
 
 `/dashboard/driver` loads the current driver profile and availability from `/api/drivers/profile` and `/api/drivers/availability`, and displays delivery counts from assigned `/api/deliveries` records. Driver earnings are omitted because the API has no driver payout source. Pending drivers can review and edit their profile and availability, while backend verification middleware blocks delivery listing and actions until their profile is verified.
+
 ### Driver Registration API
 
 `POST /api/drivers/register` publicly registers a driver and returns the existing JWT and HTTP-only auth cookie on success. The backend always assigns the `driver` role; submitted accounts start with `verification_status: "pending"` and `verified: false`.

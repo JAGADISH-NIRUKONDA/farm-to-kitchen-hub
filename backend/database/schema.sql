@@ -262,15 +262,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
     ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
     WHERE role = 'driver';
 
--- Registration uniqueness guarantees used by POST /api/drivers/register.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
-    ON users (LOWER(email))
-    WHERE email IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS idx_driver_users_phone
-    ON users (regexp_replace(phone, '[^0-9]', '', 'g'))
-    WHERE role = 'driver';
-
 CREATE TABLE cart_items (
     id SERIAL PRIMARY KEY,
     kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
@@ -279,7 +270,6 @@ CREATE TABLE cart_items (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (kitchen_id, produce_id)
 );
-
 CREATE TABLE recurring_orders (
     id SERIAL PRIMARY KEY,
     kitchen_id INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
