@@ -107,6 +107,16 @@ async function updateDeliveryStatus(req, res, next) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'Pickup must be fully verified before delivery can enter transit.', code: 'PICKUP_REQUIRED' });
     }
+    if (status === 'DELIVERED') {
+      const proof = await client.query(
+        'SELECT 1 FROM delivery_proofs WHERE delivery_id = $1',
+        [deliveryId]
+      );
+      if (!proof.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'A saved proof of delivery is required before completion.', code: 'PROOF_REQUIRED' });
+      }
+    }
 
     const updated = await client.query(
       `UPDATE deliveries

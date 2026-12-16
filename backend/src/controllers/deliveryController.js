@@ -126,81 +126,40 @@ async function verifyPickup(req, res, next) {
 
 async function verifyDropoff(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Authentication required.' });
-  if (req.user.role !== 'driver') return res.status(403).json({ error: 'Only the assigned driver may complete delivery.' });
-  const client = await db.getClient();
+  return res.status(410).json({
+    error: 'This legacy drop-off endpoint no longer completes deliveries. Submit proof using POST /api/deliveries/:deliveryId/proof-of-delivery.',
+    code: 'PROOF_OF_DELIVERY_REQUIRED',
+  });
+}
+
+async function getLocations(req, res, next) {
+  const id = Number(req.params.deliveryId);
+  if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647) {
+    return res.status(400).json({ error: 'Invalid delivery ID.' });
+  }
   try {
-    const orderId = Number(req.params.orderId);
-    const { dropoffPhotoRef, driverNotes } = req.body || {};
-    if (!Number.isSafeInteger(orderId) || orderId <= 0) {
-      return res.status(400).json({ error: 'A valid order ID is required.' });
-    }
-
-    await client.query('BEGIN');
-
-    const locked = await client.query(
-      `SELECT id, driver_id, assignment_status, delivery_status, dropoff_verified
-       FROM deliveries WHERE order_id = $1 FOR UPDATE`,
-      [orderId]
+    const { rows } = await db.query(
+      `SELECT u.address, u.village_or_area, u.village_te, u.latitude, u.longitude,
+              u.user_id = o.kitchen_id AS destination
+       FROM deliveries d
+       JOIN orders o ON o.id = d.order_id
+       JOIN users u ON u.user_id = o.kitchen_id OR u.user_id IN (
+         SELECT farmer_id FROM order_items WHERE order_id = o.id
+       )
+       WHERE d.id = $1 AND d.driver_id = $2 AND d.assignment_status IN ('assigned', 'completed')
+       ORDER BY destination, u.user_id`,
+      [id, req.user.user_id || req.user.id]
     );
-    const delivery = locked.rows[0];
-    if (!delivery) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ error: 'Delivery record not found for this order.' });
-    }
-    if (delivery.driver_id !== (req.user.user_id || req.user.id)) {
-      await client.query('ROLLBACK');
-      return res.status(403).json({ error: 'You can only complete deliveries assigned to you.' });
-    }
-    if (delivery.assignment_status !== 'assigned' || delivery.delivery_status !== 'ARRIVED_AT_DESTINATION') {
-      await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Delivery must be at the destination before it can be completed.' });
-    }
-    if (delivery.dropoff_verified) {
-      await client.query('ROLLBACK');
-      return res.status(409).json({ error: 'Drop-off has already been verified.', code: 'DUPLICATE_DELIVERY' });
-    }
-
-    const photoToken = dropoffPhotoRef || `PROOF-POD-${orderId}-${Date.now().toString().slice(-5)}`;
-    await client.query(
-      `UPDATE deliveries
-       SET dropoff_verified = TRUE,
-           dropoff_photo_ref = $1,
-           dropoff_verified_at = NOW(),
-           driver_notes = COALESCE($2, driver_notes),
-           delivery_status = 'DELIVERED',
-           delivery_status_updated_at = NOW(),
-           assignment_status = 'completed'
-       WHERE id = $3
-       RETURNING id`,
-      [photoToken, driverNotes || null, delivery.id]
-    );
-
-    await client.query(
-      `INSERT INTO delivery_status_history
-         (delivery_id, previous_status, new_status, updated_by, notes)
-       VALUES ($1, 'ARRIVED_AT_DESTINATION', 'DELIVERED', $2, $3)`,
-      [delivery.id, req.user.user_id || req.user.id, driverNotes || null]
-    );
-
-    await client.query(
-      `UPDATE orders SET status = 'Delivered', updated_at = NOW() WHERE id = $1`,
-      [orderId]
-    );
-
-    await syncDriverAvailability(client, orderId, false);
-
-    await client.query('COMMIT');
-    const [updated] = await hydrateOrders('WHERE o.id = $1', [orderId]);
-    return res.json({ message: 'Kitchen drop-off verified and order marked Delivered.', order: updated });
+    if (!rows.length) return res.status(404).json({ error: 'Delivery not found.' });
+    res.set('Cache-Control', 'private, no-store');
+    return res.json({ locations: rows });
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
     return next(err);
-  } finally {
-    client.release();
   }
 }
 
 module.exports = {
+  getLocations,
   listDriverDeliveries,
   verifyPickup,
   verifyDropoff,

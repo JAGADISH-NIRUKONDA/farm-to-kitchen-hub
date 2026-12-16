@@ -5,6 +5,7 @@ const assignmentController = require('../controllers/deliveryAssignmentControlle
 const pickupStatusController = require('../controllers/pickupStatusController');
 const deliveryStatusController = require('../controllers/deliveryStatusController');
 const deliveryTrackingController = require('../controllers/deliveryTrackingController');
+const deliveryProofController = require('../controllers/deliveryProofController');
 const { authenticateJWT, requireRole } = require('../middleware/auth');
 const { requireVerifiedDriver } = require('../middleware/verifiedDriver');
 
@@ -14,6 +15,8 @@ router.get('/assigned', authenticateJWT, requireRole('driver'), requireVerifiedD
 router.get('/:deliveryId/pickup', authenticateJWT, requireRole('driver', 'admin'), requireVerifiedDriver, pickupStatusController.getPickupStatus);
 router.get('/:deliveryId/status', authenticateJWT, requireRole('driver', 'admin'), requireVerifiedDriver, deliveryStatusController.getDeliveryStatus);
 router.get('/:deliveryId/tracking', authenticateJWT, requireRole('kitchen', 'driver', 'admin'), requireVerifiedDriver, deliveryTrackingController.getTracking);
+router.post('/:deliveryId/proof-of-delivery', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryProofController.submitProof);
+router.get('/:deliveryId/proof-of-delivery', authenticateJWT, requireRole('kitchen', 'driver', 'admin'), requireVerifiedDriver, deliveryProofController.getProof);
 router.patch('/:deliveryId/status', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryStatusController.updateDeliveryStatus);
 router.get('/', authenticateJWT, requireRole('driver', 'admin'), requireVerifiedDriver, deliveryController.listDriverDeliveries);
 router.patch('/:deliveryId/pickup', authenticateJWT, requireRole('driver'), requireVerifiedDriver, (req, res, next) => {
@@ -26,4 +29,5 @@ router.patch('/:deliveryId/pickup', authenticateJWT, requireRole('driver'), requ
 });
 router.patch('/:orderId/dropoff', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryController.verifyDropoff);
 
+router.get('/:deliveryId/locations', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryController.getLocations);
 module.exports = router;
