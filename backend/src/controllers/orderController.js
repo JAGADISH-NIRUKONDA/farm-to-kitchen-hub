@@ -1,5 +1,4 @@
 const db = require('../config/db');
-const { syncDriverAvailability } = require('../services/driverAvailability');
 const { buildInvoicePdf } = require('../utils/invoicePdf');
 
 const ORDER_STAGES = ['Pending', 'Harvested', 'Quality Checked', 'In Transit', 'Delivered'];
@@ -19,6 +18,8 @@ async function hydrateOrders(whereClause = '', params = []) {
             del.id AS delivery_id,
             del.pickup_status,
             del.pickup_status_updated_at,
+            del.delivery_status,
+            del.delivery_status_updated_at,
             del.crate_code,
             del.cold_chain_temp_c,
             del.expected_weight_kg,
@@ -139,6 +140,8 @@ async function hydrateOrders(whereClause = '', params = []) {
           delivery_id: o.delivery_id,
           pickup_status: o.pickup_status || (o.driver_id ? 'ASSIGNED' : null),
           pickup_status_updated_at: o.pickup_status_updated_at,
+          delivery_status: o.delivery_status,
+          delivery_status_updated_at: o.delivery_status_updated_at,
           route_name: o.route_name,
           crate_code: o.crate_code,
           cold_chain_temp_c: Number(o.cold_chain_temp_c),
@@ -395,42 +398,19 @@ async function updateOrderStatus(req, res, next) {
     if (!ORDER_STAGES.includes(status)) {
       return res.status(400).json({ error: `Status must be one of: ${ORDER_STAGES.join(', ')}` });
     }
-
-    let result;
     if (status === 'In Transit' || status === 'Delivered') {
-      const client = await db.getClient();
-      try {
-        await client.query('BEGIN');
-        result = await client.query(
-          `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
-          [status, orderId]
-        );
-        if (!result.rows[0]) {
-          await client.query('ROLLBACK');
-          return res.status(404).json({ error: 'Order not found.' });
-        }
-        if (status === 'Delivered') {
-          await client.query(
-            `UPDATE deliveries SET assignment_status = 'completed' WHERE order_id = $1 AND assignment_status = 'assigned'`,
-            [orderId]
-          );
-        }
-        await syncDriverAvailability(client, orderId, status === 'In Transit');
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw err;
-      } finally {
-        client.release();
-      }
-    } else {
-      result = await db.query(
-        `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
-        [status, orderId]
-      );
-      if (!result.rows[0]) {
-        return res.status(404).json({ error: 'Order not found.' });
-      }
+      return res.status(409).json({
+        error: 'Delivery progress must be updated through the assigned delivery workflow.',
+        code: 'USE_DELIVERY_STATUS_API',
+      });
+    }
+
+    const result = await db.query(
+      `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
+      [status, orderId]
+    );
+    if (!result.rows[0]) {
+      return res.status(404).json({ error: 'Order not found.' });
     }
 
     const [updated] = await hydrateOrders('WHERE o.id = $1', [orderId]);
