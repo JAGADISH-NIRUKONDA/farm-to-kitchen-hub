@@ -47,7 +47,11 @@ export async function apiFetch<T>(
 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(data.error || `Request failed (${res.status})`, res.status);
+    const apiError = data.error;
+    const message = typeof apiError === 'string'
+      ? apiError
+      : apiError?.message || `Request failed (${res.status})`;
+    throw new ApiError(message, res.status);
   }
   return data as T;
 }
