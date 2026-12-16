@@ -1,5 +1,4 @@
 const db = require('../config/db');
-const { syncDriverAvailability } = require('../services/driverAvailability');
 const { buildInvoicePdf } = require('../utils/invoicePdf');
 
 const ORDER_STAGES = ['Pending', 'Harvested', 'Quality Checked', 'In Transit', 'Delivered'];
@@ -16,6 +15,11 @@ async function hydrateOrders(whereClause = '', params = []) {
             d.full_name AS driver_name,
             d.phone AS driver_phone,
             del.route_name,
+            del.id AS delivery_id,
+            del.pickup_status,
+            del.pickup_status_updated_at,
+            del.delivery_status,
+            del.delivery_status_updated_at,
             del.crate_code,
             del.cold_chain_temp_c,
             del.expected_weight_kg,
@@ -133,6 +137,11 @@ async function hydrateOrders(whereClause = '', params = []) {
     updated_at: o.updated_at,
     delivery: o.crate_code
       ? {
+          delivery_id: o.delivery_id,
+          pickup_status: o.pickup_status || (o.driver_id ? 'ASSIGNED' : null),
+          pickup_status_updated_at: o.pickup_status_updated_at,
+          delivery_status: o.delivery_status,
+          delivery_status_updated_at: o.delivery_status_updated_at,
           route_name: o.route_name,
           crate_code: o.crate_code,
           cold_chain_temp_c: Number(o.cold_chain_temp_c),
@@ -254,10 +263,8 @@ async function createOrder(req, res, next) {
     const gstInr = Number((deliveryFeeInr * 0.05).toFixed(2));
     const totalInr = Number((subtotalInr + deliveryFeeInr + gstInr).toFixed(2));
 
-    const driverRes = await client.query(
-      `SELECT user_id FROM users WHERE role = 'driver' ORDER BY user_id ASC LIMIT 1`
-    );
-    const driverId = driverRes.rows[0] ? driverRes.rows[0].user_id : null;
+    // Delivery assignment is an explicit, verified admin action; never auto-assign a driver here.
+    const driverId = null;
 
     const kitchenRes = await client.query(
       `SELECT business_name, village_or_area FROM users WHERE user_id = $1`,
@@ -391,36 +398,19 @@ async function updateOrderStatus(req, res, next) {
     if (!ORDER_STAGES.includes(status)) {
       return res.status(400).json({ error: `Status must be one of: ${ORDER_STAGES.join(', ')}` });
     }
-
-    let result;
     if (status === 'In Transit' || status === 'Delivered') {
-      const client = await db.getClient();
-      try {
-        await client.query('BEGIN');
-        result = await client.query(
-          `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
-          [status, orderId]
-        );
-        if (!result.rows[0]) {
-          await client.query('ROLLBACK');
-          return res.status(404).json({ error: 'Order not found.' });
-        }
-        await syncDriverAvailability(client, orderId, status === 'In Transit');
-        await client.query('COMMIT');
-      } catch (err) {
-        await client.query('ROLLBACK').catch(() => {});
-        throw err;
-      } finally {
-        client.release();
-      }
-    } else {
-      result = await db.query(
-        `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
-        [status, orderId]
-      );
-      if (!result.rows[0]) {
-        return res.status(404).json({ error: 'Order not found.' });
-      }
+      return res.status(409).json({
+        error: 'Delivery progress must be updated through the assigned delivery workflow.',
+        code: 'USE_DELIVERY_STATUS_API',
+      });
+    }
+
+    const result = await db.query(
+      `UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id`,
+      [status, orderId]
+    );
+    if (!result.rows[0]) {
+      return res.status(404).json({ error: 'Order not found.' });
     }
 
     const [updated] = await hydrateOrders('WHERE o.id = $1', [orderId]);
