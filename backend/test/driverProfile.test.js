@@ -84,6 +84,7 @@ async function invoke(handler, { user, body } = {}) {
 test('retrieves the authenticated driver profile without accepting a caller-supplied user ID', async (t) => {
   t.mock.method(db, 'query', async (sql, params) => {
     assert.match(sql, /WHERE u\.user_id = \$1 AND u\.role = 'driver'/);
+    assert.match(sql, /CASE WHEN u\.verified THEN 'verified' ELSE 'pending' END/);
     assert.deepEqual(params, [driverUser.user_id]);
     return { rows: [{ ...driverUser, ...driverProfile }] };
   });

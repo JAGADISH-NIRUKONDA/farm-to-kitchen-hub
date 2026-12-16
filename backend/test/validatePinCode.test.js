@@ -25,7 +25,10 @@ test('strict Indian PIN validation rejects leading zeroes and invalid values', (
   assert.equal(isValidPincode('110001'), true);
   assert.equal(isValidPincode('  500001  '), true);
   assert.equal(isValidPincode('012345'), false);
-  for (const pincode of ['', '12345', '1234567', '12a456', '12-456', '12 456', null, undefined, 500001, {}, []]) {
+  for (const pincode of ['', '12345', '1234567', '12a456', '12-456', '12 456']) {
+    assert.equal(isValidPincode(pincode), false);
+  }
+  for (const pincode of [null, undefined, 500001, {}, []]) {
     assert.equal(isValidPincode(pincode), false);
   }
 });
