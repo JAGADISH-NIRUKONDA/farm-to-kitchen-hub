@@ -27,6 +27,8 @@ CREATE TABLE users (
     upi_id VARCHAR(120),
     gstin VARCHAR(25),
     address TEXT,
+    latitude DOUBLE PRECISION CHECK (latitude BETWEEN -90 AND 90),
+    longitude DOUBLE PRECISION CHECK (longitude BETWEEN -180 AND 180),
     city VARCHAR(100),
     district VARCHAR(100),
     state VARCHAR(100),
@@ -251,6 +253,7 @@ ALTER TABLE driver_profiles
 ALTER TABLE driver_profiles
     ADD CONSTRAINT driver_profiles_availability_status_check
     CHECK (availability_status IN ('available', 'unavailable', 'on_delivery'));
+
 -- Case-insensitive email and driver phone uniqueness for driver registration.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_ci
     ON users (LOWER(email))

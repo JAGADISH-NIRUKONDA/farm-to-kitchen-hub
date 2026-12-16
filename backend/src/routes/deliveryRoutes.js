@@ -29,4 +29,5 @@ router.patch('/:deliveryId/pickup', authenticateJWT, requireRole('driver'), requ
 });
 router.patch('/:orderId/dropoff', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryController.verifyDropoff);
 
+router.get('/:deliveryId/locations', authenticateJWT, requireRole('driver'), requireVerifiedDriver, deliveryController.getLocations);
 module.exports = router;
